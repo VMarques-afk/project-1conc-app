@@ -1,0 +1,2 @@
+# Solte PDFs de editais, provas antigas ou materiais aqui e rode: npm run ingest
+# O extrator salvará apenas o conteúdo estruturado no Supabase e apagará o PDF pesado automaticamente.

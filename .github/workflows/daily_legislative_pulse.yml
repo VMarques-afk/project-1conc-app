@@ -1,0 +1,28 @@
+name: Daily Living Legislation Pulse (Senado & Camara Open Data)
+
+on:
+  schedule:
+    # Roda TODOS OS DIAS às 05:00 BRT (08:00 UTC) mantendo o banco jurídico vivo
+    - cron: '0 8 * * *'
+  workflow_dispatch:
+
+jobs:
+  daily-legislative-sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24+
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Sync Official Federal Legislation Updates to Supabase
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node scripts/dailyLegislativePulse.ts

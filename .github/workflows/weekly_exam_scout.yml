@@ -1,0 +1,28 @@
+name: Weekly Autonomous Exam & Legislation Scout
+
+on:
+  schedule:
+    # Roda automaticamente toda segunda-feira às 06:00 BRT (09:00 UTC)
+    - cron: '0 9 * * 1'
+  workflow_dispatch: # Permite disparo manual com 1 clique na aba Actions do GitHub
+
+jobs:
+  run-weekly-scout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24+ (Native TypeScript Support)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Execute Weekly Public Scout & Discard Raw Buffers
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node scripts/weeklyAutonomousScout.ts

@@ -1,0 +1,28 @@
+# Dependências e Build
+node_modules/
+dist/
+dist-ssr/
+
+# Variáveis de Ambiente e Segredos (NUNCA subir para o GitHub!)
+.env
+.env.*
+!.env.example
+*.local
+*.pem
+*.key
+
+# Pasta temporária de ingestão descartável de PDFs
+ingestao-pdfs/*
+!ingestao-pdfs/.gitkeep
+
+# Hooks locais de extensões VS Code / Telemetria de IDE com caminhos da máquina
+.github/modernize/
+.vscode/*
+!.vscode/extensions.json
+
+# Arquivos de Sistema Operacional e Logs
+.DS_Store
+Thumbs.db
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
