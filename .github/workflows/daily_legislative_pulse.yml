@@ -2,8 +2,8 @@ name: Daily Living Legislation Pulse (Senado & Camara Open Data)
 
 on:
   schedule:
-    # Roda TODOS OS DIAS às 05:00 BRT (08:00 UTC) mantendo o banco jurídico vivo
-    - cron: '0 8 * * *'
+    # Verifica a cada 4 horas — só insere no banco quando houver novidade real
+    - cron: '0 */4 * * *'
   workflow_dispatch:
 
 jobs:

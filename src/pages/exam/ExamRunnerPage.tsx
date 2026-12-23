@@ -1,13 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
   Flag,
+  Loader2,
   Lock,
+  RefreshCw,
 } from 'lucide-react';
-import type { ExamKind, WrongQuestionDiagnosis } from '../../types/mvp.ts';
+import type { ExamKind, MockExam, WrongQuestionDiagnosis } from '../../types/mvp.ts';
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
 import { useExamFocus } from '../../layouts/ExamFocusLayout.tsx';
 import {
@@ -15,6 +18,10 @@ import {
   getExamById,
   getExamsForArea,
 } from '../../mocks/exams.ts';
+import {
+  clearCachedLiveExam,
+  generateLiveAdaptiveExam,
+} from '../../services/liveExamGenerator.ts';
 
 interface ExamRunnerPageProps {
   mode: 'diagnostico' | 'prova';
@@ -22,8 +29,8 @@ interface ExamRunnerPageProps {
 
 /**
  * Rota /diagnostico e /prova/:id (roda dentro de ExamFocusLayout)
- * - ZERO correção em tempo real: apenas seleção de alternativas.
- * - Botão "Finalizar Prova" redireciona para /prova/:id/resultado com diagnóstico completo.
+ * - Provas Orientativas / Diagnóstico: geradas automaticamente pela IA a partir da EVOLUÇÃO do aluno.
+ * - Prova Avaliativa Real: gerada conforme as EXIGÊNCIAS DA BANCA e o NÍVEL DO CONCURSO.
  */
 export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
   const { id } = useParams();
@@ -31,57 +38,117 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
   const { student, recordExamSubmission } = useStudentSession();
   const { syncExamMeta, allowCleanExit, elapsedSeconds } = useExamFocus();
 
-  const exam = useMemo(() => {
+  // Metadados base (identifica ID, título, duração e categoria sem usar questões estáticas)
+  const examSpec = useMemo(() => {
     if (mode === 'diagnostico') {
-      return getDiagnosticExamForArea(student.area);
+      const diag = getDiagnosticExamForArea(student.area);
+      return {
+        id: diag.id,
+        title: diag.title,
+        durationMinutes: diag.durationMinutes,
+        questionCount: 4,
+        examKind: 'diagnostico' as ExamKind,
+      };
     }
-    if (id) {
-      const found = getExamById(id);
-      if (found) return found;
-    }
+
+    const found = id ? getExamById(id) : undefined;
     const areaExams = getExamsForArea(student.area);
-    return areaExams.find((item) => !item.isDiagnostic) ?? areaExams[0];
+    const chosen = found ?? areaExams.find((item) => !item.isDiagnostic) ?? areaExams[0];
+
+    const examKind: ExamKind = chosen.examKind
+      ? chosen.examKind
+      : chosen.isDiagnostic
+        ? 'diagnostico'
+        : chosen.category === 'revisao'
+          ? 'orientativa'
+          : 'avaliativa_real';
+
+    return {
+      id: chosen.id,
+      title: chosen.title,
+      durationMinutes: chosen.durationMinutes,
+      questionCount: examKind === 'avaliativa_real' ? 8 : 5,
+      examKind,
+    };
   }, [id, mode, student.area]);
+
+  const [exam, setExam] = useState<MockExam | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, 'A' | 'B' | 'C' | 'D' | 'E'>>({});
   const [confirmUnansweredOpen, setConfirmUnansweredOpen] = useState(false);
 
+  const loadLiveExam = useCallback(
+    async (forceNew = false) => {
+      setLoading(true);
+      setErrorMsg('');
+      setCurrentIndex(0);
+      setAnswers({});
+      try {
+        const generated = await generateLiveAdaptiveExam({
+          student,
+          examId: examSpec.id,
+          examKind: examSpec.examKind,
+          examTitle: examSpec.title,
+          questionCount: examSpec.questionCount,
+          durationMinutes: examSpec.durationMinutes,
+          forceNew,
+        });
+        setExam(generated);
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível preparar sua prova agora.'
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [
+      examSpec.durationMinutes,
+      examSpec.examKind,
+      examSpec.id,
+      examSpec.questionCount,
+      examSpec.title,
+      student,
+    ]
+  );
+
+  useEffect(() => {
+    void loadLiveExam(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [examSpec.id, examSpec.examKind, student.userId]);
+
   const answeredCount = Object.keys(answers).length;
-  const totalQuestions = exam.questions.length;
-  const currentQuestion = exam.questions[currentIndex];
+  const totalQuestions = exam?.questions.length ?? examSpec.questionCount;
+  const currentQuestion = exam?.questions[currentIndex];
 
-  const resolvedExamKind: ExamKind = exam.examKind
-    ? exam.examKind
-    : exam.isDiagnostic
-      ? 'diagnostico'
-      : exam.category === 'revisao'
-        ? 'orientativa'
-        : 'avaliativa_real';
-
-  // Mantém a barra blindada sincronizada com progresso atual
+  // Mantém a barra de foco sincronizada
   useEffect(() => {
     syncExamMeta({
-      examId: exam.id,
-      examTitle: exam.title,
+      examId: examSpec.id,
+      examTitle: examSpec.title,
       answeredCount,
       totalQuestions,
-      durationMinutes: exam.durationMinutes,
-      isDiagnostic: Boolean(exam.isDiagnostic),
-      examKind: resolvedExamKind,
+      durationMinutes: examSpec.durationMinutes,
+      isDiagnostic: examSpec.examKind === 'diagnostico',
+      examKind: examSpec.examKind,
     });
   }, [
     answeredCount,
-    exam.durationMinutes,
-    exam.id,
-    exam.isDiagnostic,
-    exam.title,
-    resolvedExamKind,
+    examSpec.durationMinutes,
+    examSpec.examKind,
+    examSpec.id,
+    examSpec.title,
     syncExamMeta,
     totalQuestions,
   ]);
 
   const handleSelectOption = (optionId: 'A' | 'B' | 'C' | 'D' | 'E') => {
+    if (!currentQuestion) return;
     setAnswers((prev) => ({
       ...prev,
       [currentQuestion.id]: optionId,
@@ -89,6 +156,7 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
   };
 
   const executeSubmission = () => {
+    if (!exam) return;
     let correctCount = 0;
     const wrongDiagnoses: WrongQuestionDiagnosis[] = [];
 
@@ -115,7 +183,7 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
       }
     });
 
-    const scorePercent = Math.round((correctCount / totalQuestions) * 100);
+    const scorePercent = Math.round((correctCount / exam.questions.length) * 100);
 
     recordExamSubmission(
       {
@@ -129,17 +197,18 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
           hour: '2-digit',
           minute: '2-digit',
         }),
-        totalQuestions,
+        totalQuestions: exam.questions.length,
         correctCount,
         scorePercent,
         elapsedSeconds,
-        isDiagnostic: Boolean(exam.isDiagnostic),
+        isDiagnostic: examSpec.examKind === 'diagnostico',
         wrongDiagnoses,
       },
-      resolvedExamKind
+      examSpec.examKind
     );
 
-    // Libera a saída limpa do ExamFocusLayout sem acionar o modal punitivo
+    // Limpa cache da tentativa para que a próxima vez gere questões inéditas
+    clearCachedLiveExam(student.userId, exam.id);
     allowCleanExit();
     navigate(`/prova/${exam.id}/resultado`, { replace: true });
   };
@@ -151,6 +220,56 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
     }
     executeSubmission();
   };
+
+  if (loading) {
+    return (
+      <div className="mx-auto flex max-w-xl flex-col items-center justify-center rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-6 py-16 text-center shadow-xs">
+        <Loader2 className="h-8 w-8 animate-spin text-[var(--accent)]" />
+        <h2 className="font-editorial mt-5 text-2xl text-[var(--ink-primary)]">
+          {examSpec.examKind === 'avaliativa_real'
+            ? `Montando simulado no padrão ${student.board}`
+            : 'Preparando seu treino personalizado'}
+        </h2>
+        <p className="mt-2 max-w-md text-xs leading-relaxed text-[var(--ink-secondary)]">
+          {examSpec.examKind === 'avaliativa_real'
+            ? `Elaborando ${examSpec.questionCount} questões inéditas conforme as exigências da banca ${student.board} e o nível de ${student.targetConcurso}.`
+            : 'Analisando seu nível, suas matérias escolhidas e suas lacunas recentes para montar questões sob medida.'}
+        </p>
+      </div>
+    );
+  }
+
+  if (errorMsg || !exam || !currentQuestion) {
+    return (
+      <div className="mx-auto flex max-w-xl flex-col items-center justify-center rounded-3xl border border-red-200 bg-red-50 px-6 py-14 text-center">
+        <AlertCircle className="h-8 w-8 text-red-600" />
+        <h2 className="mt-4 text-lg font-bold text-red-950">
+          Não foi possível gerar a prova agora
+        </h2>
+        <p className="mt-2 max-w-md text-xs text-red-800">{errorMsg}</p>
+        <div className="mt-6 flex flex-wrap justify-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => void loadLiveExam(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Tentar novamente
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              allowCleanExit();
+              navigate('/provas', { replace: true });
+            }}
+            className="rounded-xl border border-red-200 bg-white px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
+          >
+            Voltar para Provas
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="animate-fade-slide space-y-6">
@@ -170,8 +289,8 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
                   isCurrent
                     ? 'bg-[var(--accent)] text-white shadow-xs'
                     : isAnswered
-                    ? 'border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
-                    : 'border border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
+                      ? 'border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
+                      : 'border border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
                 }`}
               >
                 {idx + 1}
@@ -186,7 +305,7 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
         </span>
       </div>
 
-      {/* Cartão da Questão Atual (Sem correção em tempo real) */}
+      {/* Cartão da Questão Atual */}
       <article className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 shadow-xs sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-4">
           <div className="flex flex-wrap items-center gap-2">
@@ -207,7 +326,7 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
           {currentQuestion.statement}
         </p>
 
-        {/* Alternativas (apenas seleção, sem feedback certo/errado) */}
+        {/* Alternativas */}
         <div className="mt-6 space-y-2.5">
           {currentQuestion.options.map((option) => {
             const isSelected = answers[currentQuestion.id] === option.id;
@@ -241,7 +360,7 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
         </div>
       </article>
 
-      {/* Rodapé de Navegação + Botão Finalizar Prova */}
+      {/* Rodapé de Navegação */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
@@ -276,7 +395,7 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
         </div>
       </div>
 
-      {/* Confirmação suave caso existam questões em branco antes de entregar */}
+      {/* Confirmação para itens em branco */}
       {confirmUnansweredOpen && (
         <div
           role="dialog"
@@ -295,8 +414,7 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
               <strong>
                 {answeredCount} de {totalQuestions}
               </strong>{' '}
-              questões. Itens não marcados serão contabilizados como lacunas no Mini-Box de
-              Diagnóstico de Erros.
+              questões. Itens não marcados serão contabilizados no diagnóstico final.
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <button

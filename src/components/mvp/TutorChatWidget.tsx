@@ -1,8 +1,15 @@
 import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Bot, Minimize2, Send, Sparkles, X } from 'lucide-react';
+import { Bot, Loader2, Minimize2, Send, Sparkles, X } from 'lucide-react';
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
 import { AREA_CATALOG } from '../../mocks/areas.ts';
+import { invokeGeminiSecure } from '../../services/geminiGatewayClient.ts';
+
+const TUTOR_MODELS = [
+  'gemini-3.8-flash',
+  'gemini-3-flash',
+  'gemini-3.8-flash-lite',
+] as const;
 
 interface ChatMessage {
   id: string;
@@ -14,11 +21,26 @@ interface ChatMessage {
 const ROUTE_CONTEXT_HINT: Record<string, string> = {
   '/evolucao': 'Painel de Evolução',
   '/provas': 'Central de Provas',
-  '/editais': 'Radar de Editais',
-  '/materiais': 'Biblioteca de Materiais',
+  '/editais': 'Editais da Área',
+  '/materiais': 'Livro de Estudos',
   '/jornal': 'Jornal da Área',
   '/caderno-de-erros': 'Caderno de Erros',
+  '/redacao': 'Estúdio de Redação',
+  '/perfil': 'Perfil e Configurações',
 };
+
+function extractGeminiPlainText(raw: unknown): string {
+  const data = raw as {
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: string }> };
+    }>;
+  };
+  const text = data?.candidates?.[0]?.content?.parts
+    ?.map((p) => p?.text ?? '')
+    .join('')
+    .trim();
+  return text || 'Não consegui gerar uma resposta agora. Tente reformular sua pergunta.';
+}
 
 export function TutorChatWidget() {
   const { student } = useStudentSession();
@@ -27,11 +49,12 @@ export function TutorChatWidget() {
 
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState('');
+  const [isSending, setIsSending] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
       sender: 'tutor',
-      text: `Olá, ${student.name.split(' ')[0]}. Sou seu Tutor IA focado em ${areaMeta.name} (${student.board}). Pergunte sobre qualquer lacuna ou peça um plano rápido de revisão.`,
+      text: `Olá, ${student.name.split(' ')[0]}. Sou seu Tutor IA focado em ${areaMeta.name} (${student.board}). Pergunte sobre qualquer dúvida ou peça um plano rápido de revisão.`,
       timestamp: 'Agora',
     },
   ]);
@@ -40,9 +63,9 @@ export function TutorChatWidget() {
     ROUTE_CONTEXT_HINT[location.pathname] ??
     (location.pathname.includes('/resultado') ? 'Análise de Resultado' : 'Ambiente de Estudos');
 
-  const handleSend = (promptText?: string) => {
+  const handleSend = async (promptText?: string) => {
     const content = (promptText ?? draft).trim();
-    if (!content) return;
+    if (!content || isSending) return;
 
     const now = new Date().toLocaleTimeString('pt-BR', {
       hour: '2-digit',
@@ -56,17 +79,74 @@ export function TutorChatWidget() {
       timestamp: now,
     };
 
-    const replyText = buildMockTutorReply(content, areaMeta.name, student.board, currentContext);
+    const recentHistory = [...messages.slice(-5), userMsg]
+      .map((m) => `${m.sender === 'student' ? 'Aluno' : 'Tutor'}: ${m.text}`)
+      .join('\n');
 
-    const tutorMsg: ChatMessage = {
-      id: `t-${Date.now() + 1}`,
-      sender: 'tutor',
-      text: replyText,
-      timestamp: now,
-    };
+    const recentGaps = Object.values(student.examResults)
+      .flatMap((res) => res.wrongDiagnoses.map((d) => `${d.subject} - ${d.topic}`))
+      .slice(0, 6);
 
-    setMessages((prev) => [...prev, userMsg, tutorMsg]);
+    setMessages((prev) => [...prev, userMsg]);
     setDraft('');
+    setIsSending(true);
+
+    try {
+      const systemPrompt = [
+        'Você é o Tutor IA do 1Conc, um professor direto, acolhedor e objetivo em português do Brasil.',
+        `Aluno: ${student.name} | Área: ${areaMeta.name} | Concurso-alvo: ${student.targetConcurso} | Banca: ${student.board} | Nível: ${student.level}.`,
+        `Página atual: ${currentContext}.`,
+        student.selectedSubjects.length > 0
+          ? `Matérias prioritárias: ${student.selectedSubjects.join(', ')}.`
+          : '',
+        recentGaps.length > 0
+          ? `Lacunas recentes em provas: ${recentGaps.join('; ')}.`
+          : '',
+        'Regras: responda em até 5 linhas ou tópicos curtos, sem jargões técnicos do sistema, sem mencionar código/banco de dados/API.',
+        'Histórico recente:',
+        recentHistory,
+        'Responda à última mensagem do aluno:',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const result = await invokeGeminiSecure({
+        parts: [{ text: systemPrompt }],
+        models: TUTOR_MODELS,
+        temperature: 0.45,
+        responseMimeType: 'text/plain',
+        timeoutMs: 25000,
+      });
+
+      const replyText = extractGeminiPlainText(result.rawResponseData);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `t-${Date.now() + 1}`,
+          sender: 'tutor',
+          text: replyText,
+          timestamp: new Date().toLocaleTimeString('pt-BR', {
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+        },
+      ]);
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `t-${Date.now() + 1}`,
+          sender: 'tutor',
+          text: 'Não consegui responder agora. Verifique sua conexão e tente novamente em alguns segundos.',
+          timestamp: new Date().toLocaleTimeString('pt-BR', {
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+        },
+      ]);
+    } finally {
+      setIsSending(false);
+    }
   };
 
   if (!isOpen) {
@@ -178,37 +258,24 @@ export function TutorChatWidget() {
         <input
           type="text"
           value={draft}
+          disabled={isSending}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="Tire uma dúvida objetiva..."
-          className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3 py-2 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:bg-white focus:outline-none"
+          placeholder={isSending ? 'Pensando...' : 'Tire uma dúvida objetiva...'}
+          className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3 py-2 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:bg-white focus:outline-none disabled:opacity-60"
         />
         <button
           type="submit"
-          className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--accent)] text-white transition hover:bg-[var(--accent-hover)]"
+          disabled={isSending || !draft.trim()}
+          className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--accent)] text-white transition hover:bg-[var(--accent-hover)] disabled:opacity-50"
           aria-label="Enviar mensagem"
         >
-          <Send className="h-3.5 w-3.5" />
+          {isSending ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Send className="h-3.5 w-3.5" />
+          )}
         </button>
       </form>
     </aside>
   );
-}
-
-function buildMockTutorReply(
-  question: string,
-  areaName: string,
-  board: string,
-  context: string
-): string {
-  const lower = question.toLowerCase();
-  if (lower.includes('revisar') || lower.includes('hoje')) {
-    return `Para ${areaName} (${board}), priorize 25 min no seu Caderno de Erros e depois faça um bloco rápido de 10 questões.`;
-  }
-  if (lower.includes('banca') || lower.includes(board.toLowerCase())) {
-    return `Na banca ${board}, os erros mais frequentes em ${areaName} vêm de exceções literais e troca de conceitos vizinhos. Sempre destaque palavras restritivas antes de marcar.`;
-  }
-  if (lower.includes('erro')) {
-    return `Em "${context}", comece pelos erros que mais se repetem e resuma a regra em uma frase curta no Caderno de Erros.`;
-  }
-  return `Entendi sua dúvida em ${areaName} (${context}). Foque nos pontos mais cobrados pela ${board} e pratique em seguida para fixar o conteúdo.`;
 }

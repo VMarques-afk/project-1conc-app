@@ -1,17 +1,18 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Clock, Filter, ShieldCheck, X } from 'lucide-react';
-import type { AreaNewsArticle } from '../../types/mvp.ts';
+import { Clock, ExternalLink, Loader2, Newspaper, RefreshCw, X } from 'lucide-react';
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
 import { AREA_CATALOG } from '../../mocks/areas.ts';
-import { getStrictJournalByArea } from '../../mocks/journal.ts';
+import {
+  fetchLiveJournalForArea,
+  type LiveJournalItem,
+} from '../../services/liveCatalogService.ts';
 
-const SECTIONS = ['Todas', 'Legislação', 'Bancas & Editais', 'Jurisprudência', 'Tendências da Prova'] as const;
+const SECTIONS = ['Todas', 'Legislação', 'Editais & Bancas'] as const;
 
 /**
- * Rota /jornal — Jornal da Área
- * Layout estilo jornal digital limpo, filtrando notícias ESTRITAMENTE
- * pela área selecionada pelo aluno (zero conteúdo de outras áreas).
+ * Rota /jornal — 100% conectado a dados reais (alertas legislativos + editais do Supabase).
+ * Checagem automática a cada 4 horas — só atualiza a edição quando existem novidades relevantes.
  */
 export function AreaJournalPage() {
   const { student } = useStudentSession();
@@ -24,18 +25,44 @@ export function AreaJournalPage() {
     'Todas';
 
   const [activeSection, setActiveSection] = useState<string>(matchedSection);
-  const [selectedArticle, setSelectedArticle] = useState<AreaNewsArticle | null>(null);
+  const [items, setItems] = useState<LiveJournalItem[]>([]);
+  const [lastCheckedAtMs, setLastCheckedAtMs] = useState<number | null>(null);
+  const [lastUpdatedAtMs, setLastUpdatedAtMs] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [selectedArticle, setSelectedArticle] = useState<LiveJournalItem | null>(null);
 
-  // Filtro estrito pela área do aluno
-  const areaArticles = useMemo(() => getStrictJournalByArea(student.area), [student.area]);
+  const loadJournal = async (forceCheck = false) => {
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const result = await fetchLiveJournalForArea(student.area, forceCheck);
+      setItems(result.items);
+      setLastCheckedAtMs(result.lastCheckedAtMs);
+      setLastUpdatedAtMs(result.lastUpdatedAtMs);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível carregar as atualizações agora.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadJournal(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [student.area]);
 
   const filteredArticles = useMemo(() => {
-    if (activeSection === 'Todas') return areaArticles;
-    return areaArticles.filter((article) => article.section === activeSection);
-  }, [activeSection, areaArticles]);
+    if (activeSection === 'Todas') return items;
+    return items.filter((article) => article.section === activeSection);
+  }, [activeSection, items]);
 
-  const leadArticle = filteredArticles.find((a) => a.isLead) ?? filteredArticles[0];
-  const secondaryArticles = filteredArticles.filter((a) => a.id !== leadArticle?.id);
+  const leadArticle = filteredArticles[0] ?? null;
+  const secondaryArticles = filteredArticles.slice(1);
 
   const todayFormatted = new Intl.DateTimeFormat('pt-BR', {
     weekday: 'long',
@@ -44,159 +71,195 @@ export function AreaJournalPage() {
     year: 'numeric',
   }).format(new Date());
 
+  const formatTime = (ms: number | null) =>
+    ms
+      ? new Date(ms).toLocaleString('pt-BR', {
+          day: '2-digit',
+          month: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : '';
+
   const handleSelectSection = (section: string) => {
     setActiveSection(section);
-    if (section === 'Todas') {
-      setSearchParams({});
-    } else {
-      setSearchParams({ secao: section });
-    }
+    if (section === 'Todas') setSearchParams({});
+    else setSearchParams({ secao: section });
   };
 
   return (
     <div className="animate-fade-slide space-y-8">
-      {/* Cabeçalho Editorial (Masthead de Jornal Digital) */}
+      {/* Cabeçalho Editorial */}
       <header className="border-y-2 border-[var(--ink-primary)]/15 py-6 text-center">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3 text-[11px] font-medium text-[var(--ink-muted)]">
           <span className="capitalize">{todayFormatted}</span>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 font-semibold text-[var(--accent-ink)]">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            Atualizações de {areaMeta.name}
-          </span>
-          <span>Banca foco: {student.board}</span>
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 font-semibold text-[var(--accent-ink)]">
+              <Newspaper className="h-3.5 w-3.5" />
+              Atualizações de {areaMeta.name}
+            </span>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void loadJournal(true)}
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-0.5 font-semibold text-[var(--ink-secondary)] hover:border-[var(--accent)] disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
+              Checar novidades
+            </button>
+          </div>
         </div>
 
-        <h1 className="font-editorial mt-5 text-3xl tracking-tight text-[var(--ink-primary)] sm:text-5xl">
+        <h1 className="font-editorial mt-5 text-4xl tracking-tight text-[var(--ink-primary)] sm:text-5xl">
           {areaMeta.journalTitle}
         </h1>
-        <p className="mt-2 text-xs tracking-[0.16em] text-[var(--ink-muted)] uppercase">
-          {areaMeta.journalEditionLabel}
+        <p className="mx-auto mt-2 max-w-2xl text-sm text-[var(--ink-secondary)]">
+          Mudanças de leis, decisões e editais relevantes para a sua área — checado a cada 4 horas
+          e atualizado apenas quando há novidade.
         </p>
+        {lastCheckedAtMs && (
+          <p className="mt-2 text-[11px] text-[var(--ink-muted)]">
+            Última checagem: {formatTime(lastCheckedAtMs)}
+            {lastUpdatedAtMs ? ` • Última novidade registrada: ${formatTime(lastUpdatedAtMs)}` : ''}
+          </p>
+        )}
 
-        {/* Cadernos / Seções */}
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-2 border-t border-[var(--border-subtle)] pt-4">
-          <span className="mr-1 inline-flex items-center gap-1 text-[11px] text-[var(--ink-muted)]">
-            <Filter className="h-3 w-3" />
-            Cadernos:
-          </span>
-          {SECTIONS.map((section) => {
-            const active = activeSection === section;
-            return (
-              <button
-                key={section}
-                type="button"
-                onClick={() => handleSelectSection(section)}
-                className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                  active
-                    ? 'bg-[var(--accent)] text-white'
-                    : 'bg-[var(--surface-card)] text-[var(--ink-secondary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-ink)]'
-                }`}
-              >
-                {section}
-              </button>
-            );
-          })}
+        {/* Abas de Seção */}
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          {SECTIONS.map((section) => (
+            <button
+              key={section}
+              type="button"
+              onClick={() => handleSelectSection(section)}
+              className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                activeSection === section
+                  ? 'bg-[var(--accent)] text-white'
+                  : 'border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--ink-secondary)] hover:border-[var(--accent-border)]'
+              }`}
+            >
+              {section}
+            </button>
+          ))}
         </div>
       </header>
 
-      {/* Manchete Principal + Coluna Lateral */}
-      {leadArticle ? (
-        <div className="grid gap-8 lg:grid-cols-12">
-          {/* Manchete de Capa */}
-          <article className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-7 shadow-xs lg:col-span-7 sm:p-9">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="rounded-md bg-[var(--accent-soft)] px-2.5 py-0.5 font-semibold text-[var(--accent-ink)]">
-                {leadArticle.section}
-              </span>
-              <span className="font-semibold text-[var(--accent)]">
-                {leadArticle.impactLevel}
-              </span>
-              <span className="text-[var(--ink-muted)]">• {leadArticle.publishedAt}</span>
-            </div>
-
-            <h2 className="font-editorial mt-4 text-2xl leading-snug text-[var(--ink-primary)] sm:text-3xl">
-              {leadArticle.headline}
-            </h2>
-
-            <p className="mt-3 text-base leading-relaxed text-[var(--ink-secondary)]">
-              {leadArticle.summary}
-            </p>
-
-            <div className="mt-5 space-y-3 border-t border-[var(--border-subtle)] pt-5 text-sm leading-relaxed text-[var(--ink-secondary)]">
-              {leadArticle.body.map((paragraph, idx) => (
-                <p key={idx}>{paragraph}</p>
-              ))}
-            </div>
-
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-4 text-xs text-[var(--ink-muted)]">
-              <span>Por {leadArticle.author}</span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {leadArticle.tags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="rounded-md bg-[var(--surface-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)]"
-                  >
-                    #{tag}
-                  </span>
-                ))}
-              </div>
-            </div>
-          </article>
-
-          {/* Coluna Editorial Secundária */}
-          <div className="space-y-4 lg:col-span-5">
-            <p className="border-b border-[var(--border-subtle)] pb-2 text-xs font-semibold tracking-wider text-[var(--ink-muted)] uppercase">
-              Mais desta edição em {areaMeta.shortName}
-            </p>
-
-            {secondaryArticles.length === 0 ? (
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 text-sm text-[var(--ink-secondary)]">
-                Não há outras notas neste caderno hoje. Clique em &ldquo;Todas&rdquo; para ver a
-                edição completa de {areaMeta.name}.
-              </div>
-            ) : (
-              secondaryArticles.map((article) => (
-                <article
-                  key={article.id}
-                  onClick={() => setSelectedArticle(article)}
-                  className="group cursor-pointer rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 transition hover:border-[var(--accent-border)] hover:shadow-md hover:shadow-black/4"
-                >
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-semibold text-[var(--accent)] uppercase">
-                      {article.section}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-[var(--ink-muted)]">
-                      <Clock className="h-3 w-3" />
-                      {article.readTimeMinutes} min
-                    </span>
-                  </div>
-
-                  <h3 className="font-editorial mt-2 text-lg leading-snug text-[var(--ink-primary)] group-hover:text-[var(--accent)]">
-                    {article.headline}
-                  </h3>
-
-                  <p className="mt-2 text-xs leading-relaxed text-[var(--ink-secondary)]">
-                    {article.summary}
-                  </p>
-
-                  <div className="mt-3 flex items-center justify-between text-[11px] text-[var(--ink-muted)]">
-                    <span>{article.publishedAt}</span>
-                    <span className="font-semibold text-[var(--accent)] group-hover:underline">
-                      Ler nota completa →
-                    </span>
-                  </div>
-                </article>
-              ))
-            )}
-          </div>
+      {loading && items.length === 0 ? (
+        <div className="flex items-center justify-center gap-2 rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-12 text-sm text-[var(--ink-muted)]">
+          <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
+          Buscando atualizações recentes...
+        </div>
+      ) : errorMsg ? (
+        <div className="rounded-3xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
+          {errorMsg}
+        </div>
+      ) : filteredArticles.length === 0 ? (
+        <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-10 text-center">
+          <p className="text-sm font-semibold text-[var(--ink-primary)]">
+            Nenhuma novidade relevante registrada para {areaMeta.name} no momento.
+          </p>
+          <p className="mt-1 text-xs text-[var(--ink-muted)]">
+            O sistema verifica novas leis e editais a cada 4 horas automaticamente.
+          </p>
         </div>
       ) : (
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-8 text-center text-sm text-[var(--ink-secondary)]">
-          Nenhuma matéria publicada neste caderno para {areaMeta.name}.
+        <div className="space-y-8">
+          {/* Manchete principal */}
+          {leadArticle && (
+            <article className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-7 shadow-xs transition hover:border-[var(--accent-border)]">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 font-semibold text-[var(--accent-ink)]">
+                  {leadArticle.section}
+                </span>
+                <span className="inline-flex items-center gap-1 text-[var(--ink-muted)]">
+                  <Clock className="h-3.5 w-3.5" />
+                  {formatTime(leadArticle.publishedAtMs)}
+                </span>
+              </div>
+
+              <h2 className="font-editorial mt-3 text-3xl text-[var(--ink-primary)]">
+                {leadArticle.title}
+              </h2>
+              <p className="mt-3 max-w-3xl text-sm leading-relaxed text-[var(--ink-secondary)]">
+                {leadArticle.summary}
+              </p>
+
+              <div className="mt-5 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setSelectedArticle(leadArticle)}
+                  className="rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[var(--accent-hover)]"
+                >
+                  Ler resumo completo
+                </button>
+                {leadArticle.officialUrl && (
+                  <a
+                    href={leadArticle.officialUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent)] hover:underline"
+                  >
+                    Fonte oficial
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+              </div>
+            </article>
+          )}
+
+          {/* Demais notícias */}
+          {secondaryArticles.length > 0 && (
+            <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {secondaryArticles.map((article) => (
+                <article
+                  key={article.id}
+                  className="flex flex-col justify-between rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 transition hover:border-[var(--accent-border)] hover:shadow-md hover:shadow-black/4"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-semibold text-[var(--accent-ink)]">
+                        {article.section}
+                      </span>
+                      <span className="text-[var(--ink-muted)]">
+                        {formatTime(article.publishedAtMs)}
+                      </span>
+                    </div>
+
+                    <h3 className="mt-3 text-base font-semibold text-[var(--ink-primary)]">
+                      {article.title}
+                    </h3>
+                    <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-[var(--ink-secondary)]">
+                      {article.summary}
+                    </p>
+                  </div>
+
+                  <div className="mt-5 flex items-center justify-between border-t border-[var(--border-subtle)] pt-3 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedArticle(article)}
+                      className="font-semibold text-[var(--accent)] hover:underline"
+                    >
+                      Ler detalhes
+                    </button>
+                    {article.officialUrl && (
+                      <a
+                        href={article.officialUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                      >
+                        Fonte
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Modal de Leitura Limpa da Nota */}
+      {/* Modal de leitura */}
       {selectedArticle && (
         <div
           role="dialog"
@@ -205,39 +268,56 @@ export function AreaJournalPage() {
           onClick={() => setSelectedArticle(null)}
         >
           <div
-            className="animate-fade-slide max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-7 shadow-2xl sm:p-9"
+            className="animate-fade-slide w-full max-w-2xl space-y-5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-7 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
-              <div className="flex items-center gap-2 text-xs">
-                <span className="rounded-md bg-[var(--accent-soft)] px-2.5 py-0.5 font-semibold text-[var(--accent-ink)]">
+            <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
+              <div>
+                <span className="rounded-md bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent-ink)]">
                   {selectedArticle.section}
                 </span>
-                <span className="text-[var(--ink-muted)]">{selectedArticle.publishedAt}</span>
+                <h2 className="font-editorial mt-2 text-2xl text-[var(--ink-primary)]">
+                  {selectedArticle.title}
+                </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedArticle(null)}
-                className="rounded-lg p-1.5 text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)]"
+                className="rounded-lg p-1.5 text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <h2 className="font-editorial mt-5 text-2xl leading-snug text-[var(--ink-primary)] sm:text-3xl">
-              {selectedArticle.headline}
-            </h2>
-            <p className="mt-3 text-sm font-medium text-[var(--ink-secondary)]">
+            <p className="text-sm leading-relaxed text-[var(--ink-secondary)]">
               {selectedArticle.summary}
             </p>
-            <div className="mt-5 space-y-4 text-sm leading-relaxed text-[var(--ink-secondary)]">
-              {selectedArticle.body.map((p, idx) => (
-                <p key={idx}>{p}</p>
-              ))}
+
+            {selectedArticle.previousRule && (
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-4 text-xs">
+                <p className="font-semibold text-[var(--ink-muted)]">Como era antes</p>
+                <p className="mt-1 text-[var(--ink-secondary)]">{selectedArticle.previousRule}</p>
+              </div>
+            )}
+
+            <div className="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/50 p-4 text-xs">
+              <p className="font-semibold text-[var(--accent-ink)]">O que vale agora</p>
+              <p className="mt-1 text-[var(--ink-primary)]">{selectedArticle.newRule}</p>
             </div>
-            <div className="mt-6 border-t border-[var(--border-subtle)] pt-4 text-xs text-[var(--ink-muted)]">
-              {selectedArticle.author} • Edição exclusiva para {areaMeta.name}
-            </div>
+
+            {selectedArticle.officialUrl && (
+              <div className="flex justify-end pt-2">
+                <a
+                  href={selectedArticle.officialUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
+                >
+                  Abrir fonte oficial
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            )}
           </div>
         </div>
       )}
