@@ -27,7 +27,7 @@ const CORE_BENEFITS = [
     eyebrow: '02 • Modo Prova sem Distrações',
     title: 'Foco total com compromisso real',
     description:
-      'Sem navbar, sem chat e sem gabarito instantâneo. Você resolve no ritmo da prova oficial — e desistir no meio registra penalidade no histórico.',
+      'Sem navbar, sem chat e sem gabarito instantâneo. Você resolve no ritmo da prova oficial e desistir no meio registra penalidade no histórico.',
   },
   {
     id: 'jornal-filtrado',
@@ -35,7 +35,7 @@ const CORE_BENEFITS = [
     eyebrow: '03 • Notícias da Sua Carreira',
     title: 'Atualizações que realmente caem na sua prova',
     description:
-      'Receba mudanças de leis, decisões recentes e novidades de bancas ligadas ao concurso que você escolheu — sem perder tempo com o que não cai.',
+      'Receba mudanças de leis, decisões recentes e novidades de bancas ligadas ao concurso que você escolheu sem perder tempo com o que não cai.',
   },
   {
     id: 'diagnostico',
