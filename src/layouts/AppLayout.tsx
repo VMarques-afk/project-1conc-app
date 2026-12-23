@@ -13,16 +13,14 @@ import {
   LogOut,
   Menu,
   Newspaper,
-  Palette,
   RefreshCcw,
   Settings,
   ShieldCheck,
   User,
   X,
 } from 'lucide-react';
-import type { StudyArea } from '../types/mvp.ts';
 import { useStudentSession } from '../context/StudentSessionContext.tsx';
-import { AREA_CATALOG, AREA_LIST } from '../mocks/areas.ts';
+import { AREA_CATALOG } from '../mocks/areas.ts';
 import { getExamsForArea } from '../mocks/exams.ts';
 import { TutorChatWidget } from '../components/mvp/TutorChatWidget.tsx';
 
@@ -51,7 +49,7 @@ interface NavMenuConfig {
  * - Mini Chat Flutuante (Tutor IA) fixo no canto inferior direito.
  */
 export function AppLayout() {
-  const { student, switchArea, logout, resetOnboardingForTest } = useStudentSession();
+  const { student, logout, resetOnboardingForTest } = useStudentSession();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -219,11 +217,6 @@ export function AppLayout() {
       ],
     },
   ];
-
-  const handleAreaChange = (newArea: StudyArea) => {
-    switchArea(newArea);
-    setAccountOpen(false);
-  };
 
   const handleLogout = () => {
     logout();
@@ -411,33 +404,6 @@ export function AppLayout() {
                       <Settings className="h-3.5 w-3.5 text-[var(--accent)]" />
                       Configurações
                     </Link>
-                  </div>
-
-                  {/* Troca rápida de Área */}
-                  <div className="border-b border-[var(--border-subtle)] px-4 py-3">
-                    <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-[var(--ink-muted)] uppercase">
-                      <Palette className="h-3.5 w-3.5 text-[var(--accent)]" />
-                      Trocar área
-                    </p>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {AREA_LIST.map((area) => {
-                        const selected = student.area === area.id;
-                        return (
-                          <button
-                            key={area.id}
-                            type="button"
-                            onClick={() => handleAreaChange(area.id)}
-                            className={`rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${
-                              selected
-                                ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
-                                : 'border-[var(--border-subtle)] bg-white text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
-                            }`}
-                          >
-                            {area.shortName}
-                          </button>
-                        );
-                      })}
-                    </div>
                   </div>
 
                   <div className="p-2">

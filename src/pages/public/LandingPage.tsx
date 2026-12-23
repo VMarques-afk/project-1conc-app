@@ -100,7 +100,7 @@ export function LandingPage() {
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent)]" />
-                Temas dinâmicos por área
+                Livro de estudos completo
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent)]" />
@@ -115,10 +115,10 @@ export function LandingPage() {
               <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-4">
                 <div>
                   <p className="text-[11px] font-semibold tracking-wider text-[var(--accent)] uppercase">
-                    Preview em tempo real
+                    Áreas disponíveis
                   </p>
                   <h2 className="text-sm font-semibold text-[var(--ink-primary)]">
-                    Teste a adaptação por área
+                    Veja o ambiente da sua carreira
                   </h2>
                 </div>
                 <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-ink)]">
