@@ -42,7 +42,7 @@ export function ExamsListPage() {
             Provas Orientativas & Avaliativas Reais
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-secondary)]">
-            Separação clara entre testes de evolução pessoal e simulados oficiais de concurso com regra blindada.
+            Escolha um treino rápido para evoluir ou encare um simulado completo.
           </p>
         </div>
 
@@ -95,8 +95,7 @@ export function ExamsListPage() {
               Prova Discursiva & Redação ({student.board})
             </h2>
             <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">
-              Escolha entre <strong>digitar no computador</strong> (Modo Prova Real sem corretor) ou{' '}
-              <strong>enviar foto manuscrita</strong> (validação rígida de nitidez, iluminação e resolução antes da avaliação).
+              Escreva no computador ou envie uma foto da sua folha manuscrita para correção.
             </p>
           </div>
         </div>
@@ -116,10 +115,10 @@ export function ExamsListPage() {
           <Compass className="h-5 w-5 text-emerald-600" />
           <div>
             <h2 className="text-lg font-bold text-[var(--ink-primary)]">
-              1. Provas de Teste (Orientativas do Seu Desenvolvimento)
+              Treinos orientativos
             </h2>
             <p className="text-xs text-[var(--ink-secondary)]">
-              Geradas conforme seu nível ({student.level}) e matérias selecionadas — foco em mapear lacunas e calibrar seu plano.
+              Adaptados ao seu nível ({student.level}) e às matérias escolhidas para identificar o que revisar.
             </p>
           </div>
         </div>
@@ -137,7 +136,7 @@ export function ExamsListPage() {
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 border border-emerald-200">
                       <Compass className="h-3.5 w-3.5" />
-                      Prova Orientativa (Sem Punição)
+                      Treino Orientativo
                     </span>
                     <span className="text-xs font-medium text-[var(--ink-muted)]">
                       Banca {exam.board}
@@ -179,7 +178,7 @@ export function ExamsListPage() {
                     to={exam.isDiagnostic ? '/diagnostico' : `/prova/${exam.id}`}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700"
                   >
-                    {previousResult ? 'Refazer Teste' : 'Iniciar Teste Orientativo'}
+                    {previousResult ? 'Refazer treino' : 'Iniciar treino'}
                     <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
                 </div>
@@ -195,10 +194,10 @@ export function ExamsListPage() {
           <ShieldAlert className="h-5 w-5 text-red-600" />
           <div>
             <h2 className="text-lg font-bold text-[var(--ink-primary)]">
-              2. Provas Avaliativas Reais (Padrão Concurso Blindado)
+              Simulados oficiais
             </h2>
             <p className="text-xs text-[var(--ink-secondary)]">
-              Construídas conforme os requisitos oficiais da banca. Abandonar no meio aplica penalidade imediata (-15 pts de constância + registro no banco).
+              No formato da banca. Sair antes de finalizar conta como desistência (-15 pts de constância).
             </p>
           </div>
         </div>
@@ -216,7 +215,7 @@ export function ExamsListPage() {
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 border border-red-200">
                       <ShieldCheck className="h-3.5 w-3.5" />
-                      Avaliativa Real • Punição (-15) ao Abandonar
+                      Simulado Oficial
                     </span>
                     <span className="text-xs font-medium text-[var(--ink-muted)]">
                       Banca {exam.board}
@@ -258,7 +257,7 @@ export function ExamsListPage() {
                     to={`/prova/${exam.id}`}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[var(--accent-hover)]"
                   >
-                    {previousResult ? 'Refazer Prova Real' : 'Entrar no Modo Prova'}
+                    {previousResult ? 'Refazer simulado' : 'Iniciar simulado'}
                     <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
                 </div>

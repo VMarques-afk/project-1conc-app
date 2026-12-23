@@ -69,7 +69,7 @@ export function EvolutionDashboardPage() {
           to={`/prova/${nextExam.id}`}
           className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-3 text-xs font-semibold text-white shadow-xs transition hover:bg-[var(--accent-hover)]"
         >
-          Iniciar Simulado Blindado
+          Iniciar simulado
           <ArrowRight className="h-4 w-4" />
         </Link>
       </section>

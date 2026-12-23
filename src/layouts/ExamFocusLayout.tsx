@@ -52,7 +52,7 @@ export function ExamFocusLayout() {
 
   const [examMeta, setExamMeta] = useState<ActiveExamMeta>({
     examId: 'prova',
-    examTitle: 'Ambiente de Prova Blindado',
+    examTitle: 'Ambiente de Prova',
     answeredCount: 0,
     totalQuestions: 0,
     durationMinutes: 30,
@@ -167,7 +167,7 @@ export function ExamFocusLayout() {
                   {examMeta.examTitle}
                 </p>
                 <p className="text-[11px] text-[var(--ink-muted)]">
-                  Modo Prova Blindado • {areaMeta.shortName} • Sem correção em tempo real
+                  Modo Foco • {areaMeta.shortName} • Gabarito ao finalizar
                 </p>
               </div>
             </div>

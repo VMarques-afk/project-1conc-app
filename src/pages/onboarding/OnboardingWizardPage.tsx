@@ -266,8 +266,7 @@ export function OnboardingWizardPage() {
                   Como você avalia seu momento atual?
                 </h1>
                 <p className="mt-1.5 text-sm text-[var(--ink-secondary)]">
-                  Em seguida, você será direcionado ao Mini-Teste Diagnóstico em ambiente blindado
-                  para validarmos seu ponto de partida real.
+                  Em seguida, você faz um teste rápido para ajustarmos seu plano ao seu nível atual.
                 </p>
               </div>
 
@@ -312,9 +311,8 @@ export function OnboardingWizardPage() {
                     Próximo passo obrigatório: Mini-Teste Diagnóstico ({areaMeta.shortName})
                   </p>
                   <p className="mt-1">
-                    4 questões rápidas no <strong>Modo Prova Blindado</strong> (sem distrações e sem
-                    correção durante a prova). Ao finalizar, seu Painel de Evolução e o Mini-Box de
-                    Diagnóstico de Erros serão liberados automaticamente.
+                    4 questões rápidas, sem distrações. Ao finalizar, seu painel de evolução e o
+                    diagnóstico de erros já ficam prontos.
                   </p>
                 </div>
               </div>

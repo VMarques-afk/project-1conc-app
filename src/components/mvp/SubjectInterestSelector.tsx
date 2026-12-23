@@ -75,10 +75,10 @@ export function SubjectInterestSelector({
           <Layers className="h-4 w-4 text-[var(--accent)]" />
           <div>
             <h3 className="text-xs font-bold text-[var(--ink-primary)] uppercase tracking-wider">
-              Matérias de Interesse na Sua Área
+              Suas matérias
             </h3>
             <p className="text-[11px] text-[var(--ink-muted)]">
-              Filtra exclusivamente o acervo e as provas orientativas para o que você escolheu estudar.
+              Selecione o que você quer priorizar agora.
             </p>
           </div>
         </div>

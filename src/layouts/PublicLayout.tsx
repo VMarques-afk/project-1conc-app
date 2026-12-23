@@ -73,7 +73,7 @@ export function PublicLayout() {
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-6 py-8 text-xs text-[var(--ink-muted)] sm:flex-row">
           <p>© {new Date().getFullYear()} 1Conc — Estudo adaptativo sem ruído para concursos públicos.</p>
           <div className="flex items-center gap-5">
-            <span>Ambiente Blindado</span>
+            <span>Foco sem distrações</span>
             <span>•</span>
             <span>Jornal Filtrado por Área</span>
             <span>•</span>

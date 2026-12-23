@@ -25,7 +25,7 @@ const CORE_BENEFITS = [
     id: 'modo-prova',
     icon: ShieldCheck,
     eyebrow: '02 • Modo Prova sem Distrações',
-    title: 'Ambiente blindado com compromisso real',
+    title: 'Foco total com compromisso real',
     description:
       'Sem navbar, sem chat e sem gabarito instantâneo. Você resolve no ritmo da prova oficial — e desistir no meio registra penalidade no histórico.',
   },
@@ -96,7 +96,7 @@ export function LandingPage() {
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 text-xs text-[var(--ink-muted)]">
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent)]" />
-                3 layouts isolados por contexto
+                Experiência focada sem distrações
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent)]" />
@@ -204,7 +204,7 @@ export function LandingPage() {
               Arquitetura pensada para foco profundo
             </p>
             <h2 className="font-editorial mt-2 text-3xl text-[var(--ink-primary)] sm:text-4xl">
-              Cada momento do seu estudo tem sua própria janela isolada.
+              Cada etapa do seu estudo tem um espaço próprio e sem distrações.
             </h2>
           </div>
 
@@ -247,7 +247,7 @@ export function LandingPage() {
             </h2>
             <p className="mt-2 text-sm text-[var(--ink-secondary)]">
               Acesse sua conta, configure sua área e banca em menos de 1 minuto e faça o
-              Mini-Teste Diagnóstico em ambiente blindado.
+              Teste diagnóstico rápido para definir seu ponto de partida.
             </p>
           </div>
           <Link

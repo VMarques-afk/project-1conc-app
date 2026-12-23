@@ -116,7 +116,7 @@ export function LoginPage() {
                     : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                 }`}
               >
-                Criar conta isolada
+                Criar conta
               </button>
             </div>
 
@@ -149,17 +149,12 @@ export function LoginPage() {
             </div>
 
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label
-                  htmlFor="login-password"
-                  className="block text-xs font-semibold text-[var(--ink-primary)]"
-                >
-                  Senha
-                </label>
-                <span className="text-[11px] text-[var(--ink-muted)]">
-                  Dados isolados por aluno (Supabase RLS)
-                </span>
-              </div>
+              <label
+                htmlFor="login-password"
+                className="block text-xs font-semibold text-[var(--ink-primary)]"
+              >
+                Senha
+              </label>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
                 <input
@@ -180,10 +175,10 @@ export function LoginPage() {
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-3.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[var(--accent-hover)] disabled:opacity-50"
             >
               {isLoading
-                ? 'Autenticando...'
+                ? 'Entrando...'
                 : authMode === 'signup'
-                  ? 'Criar Conta Isolada'
-                  : 'Entrar e Iniciar Jornada'}
+                  ? 'Criar conta'
+                  : 'Entrar'}
               <ArrowRight className="h-4 w-4" />
             </button>
           </form>
@@ -193,10 +188,10 @@ export function LoginPage() {
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-semibold text-[var(--ink-primary)]">
-                  Exploração rápida do MVP
+                  Testar sem cadastro
                 </p>
                 <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
-                  Pular onboarding/diagnóstico e abrir direto o Painel de Evolução.
+                  Explore o painel agora antes de criar sua conta.
                 </p>
               </div>
               <button
@@ -211,7 +206,7 @@ export function LoginPage() {
         </div>
 
         <p className="text-[11px] text-[var(--ink-muted)]">
-          Ambiente preparado para integração futura com Supabase Auth + RLS.
+          Foco diário na sua aprovação.
         </p>
       </div>
 

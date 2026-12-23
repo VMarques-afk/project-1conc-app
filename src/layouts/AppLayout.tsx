@@ -67,8 +67,8 @@ export function AppLayout() {
       label: 'Provas',
       basePath: '/provas',
       icon: FileCheck2,
-      windowTitle: 'Central de Provas Blindadas',
-      windowSubtitle: `Ambiente sem distrações calibrado para ${areaMeta.shortName}`,
+      windowTitle: 'Central de Provas',
+      windowSubtitle: `Treinos e simulados para ${areaMeta.shortName}`,
       items: [
         {
           label: 'Todas as Provas & Simulados',
@@ -76,7 +76,7 @@ export function AppLayout() {
           to: '/provas',
         },
         {
-          label: 'Iniciar Simulado Blindado',
+          label: 'Iniciar simulado',
           description: primarySimulado.title,
           to: `/prova/${primarySimulado.id}`,
           badge: 'Modo Foco',

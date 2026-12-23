@@ -50,10 +50,10 @@ export function MaterialsPage() {
             Materiais • {areaMeta.name}
           </p>
           <h1 className="font-editorial mt-1 text-3xl text-[var(--ink-primary)]">
-            Acervo Enxuto Orientado a Lacunas
+            Seus materiais
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-secondary)]">
-            Resumos objetivos, mapas mentais e leis esquematizadas sem PDFs intermináveis.
+            Resumos diretos, mapas mentais e leis essenciais para {areaMeta.shortName}.
           </p>
         </div>
 
@@ -159,11 +159,11 @@ export function MaterialsPage() {
               <div className="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/50 p-4 text-xs text-[var(--ink-primary)]">
                 <p className="flex items-center gap-1.5 font-semibold text-[var(--accent-ink)]">
                   <Sparkles className="h-3.5 w-3.5" />
-                  Nota do MVP
+                  Dica de revisão
                 </p>
                 <p className="mt-1 leading-relaxed text-[var(--ink-secondary)]">
-                  Nesta versão inicial com dados mockados, este leitor demonstra a abertura limpa do
-                  material sem tirar o aluno da trilha de {areaMeta.shortName}.
+                  Foque nos pontos que mais caem em {areaMeta.shortName} e volte a resolver um
+                  treino rápido logo após a leitura.
                 </p>
               </div>
             </div>

@@ -202,13 +202,13 @@ function buildMockTutorReply(
 ): string {
   const lower = question.toLowerCase();
   if (lower.includes('revisar') || lower.includes('hoje')) {
-    return `Para ${areaName} (${board}), priorize 25 min no seu Caderno de Erros críticos e depois execute um bloco curto de 10 questões inéditas no Modo Prova Blindado.`;
+    return `Para ${areaName} (${board}), priorize 25 min no seu Caderno de Erros e depois faça um bloco rápido de 10 questões.`;
   }
   if (lower.includes('banca') || lower.includes(board.toLowerCase())) {
     return `Na banca ${board}, os erros mais frequentes em ${areaName} vêm de exceções literais e troca de conceitos vizinhos. Sempre destaque palavras restritivas antes de marcar.`;
   }
   if (lower.includes('erro')) {
-    return `No contexto de "${context}", sugiro atacar primeiro as lacunas conceituais com taxa de erro repetida e anotar a regra em 1 frase objetiva no Caderno de Erros.`;
+    return `Em "${context}", comece pelos erros que mais se repetem e resuma a regra em uma frase curta no Caderno de Erros.`;
   }
-  return `Entendi sua dúvida dentro de ${areaName} (${context}). No MVP estamos operando com respostas simuladas, mas na versão conectada analisarei seu histórico real de questões da ${board} para responder com precisão.`;
+  return `Entendi sua dúvida em ${areaName} (${context}). Foque nos pontos mais cobrados pela ${board} e pratique em seguida para fixar o conteúdo.`;
 }

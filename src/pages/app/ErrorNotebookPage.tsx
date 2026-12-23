@@ -69,8 +69,7 @@ export function ErrorNotebookPage() {
             Lacunas Mapeadas & Plano de Correção
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-secondary)]">
-            Cada erro cometido nas provas blindadas é adicionado automaticamente aqui para revisão
-            direcionada.
+            Cada erro nas suas provas entra automaticamente aqui para facilitar sua revisão.
           </p>
         </div>
 

@@ -253,7 +253,7 @@ export const EssayStudioView: React.FC<EssayStudioViewProps> = ({
     const hasGatewayAuth = Boolean(getCloudAuthSession()?.accessToken);
     if (hasGatewayAuth || apiKey.trim().length > 12) return true;
     onRequestApiKeySetup();
-    setErrorMsg('Entre na sua conta em "BD & RAG" (Gateway Seguro) ou configure uma chave API Gemini local para utilizar o Estúdio de Redação.');
+    setErrorMsg('Entre na sua conta para usar a correção de redação.');
     return false;
   };
 
@@ -281,7 +281,7 @@ export const EssayStudioView: React.FC<EssayStudioViewProps> = ({
 
     setErrorMsg('');
     setEvaluation(null);
-    setBusyMessage('Comprimindo foto e executando perícia óptica de caligrafia (σ_OCR)...');
+    setBusyMessage('Lendo sua foto e preparando o texto para conferência...');
 
     try {
       const { base64NoPrefix, previewDataUrl, mimeType } =
@@ -379,7 +379,7 @@ export const EssayStudioView: React.FC<EssayStudioViewProps> = ({
               </span>
             </div>
             <p className="text-xs text-slate-400">
-              Dupla Modalidade: Folha Digital no Computador ou Foto Manuscrita (&sigma;_OCR) &rarr; Rubrica + Loop S_k
+              Escreva no computador ou envie uma foto da folha manuscrita para receber correção no padrão da banca.
             </p>
           </div>
         </div>
@@ -504,7 +504,7 @@ export const EssayStudioView: React.FC<EssayStudioViewProps> = ({
             <div>
               <h2 className="text-sm font-black text-white flex items-center gap-2">
                 <Keyboard className="w-4 h-4 text-amber-400" />
-                <span>2. Folha Digital no Computador (Incerteza Óptica σ_OCR = 0.00)</span>
+                <span>2. Folha digital</span>
               </h2>
               <p className="text-[11px] text-slate-400">
                 Contagem automática equivalente à folha oficial (~{CHARS_PER_STANDARD_ESSAY_LINE} caracteres por linha).
@@ -576,7 +576,7 @@ export const EssayStudioView: React.FC<EssayStudioViewProps> = ({
               className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-[#0B0F17] text-xs font-black flex items-center gap-1.5 cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>Entregar Redação Digitada & Atualizar S_k</span>
+              <span>Entregar redação</span>
             </button>
           </div>
         </section>
@@ -588,7 +588,7 @@ export const EssayStudioView: React.FC<EssayStudioViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-sm font-black text-white flex items-center gap-2">
               <Camera className="w-4 h-4 text-purple-300" />
-              <span>2. Envio da Folha Manuscrita & Conferência da Transcrição (σ_OCR)</span>
+              <span>2. Foto da folha manuscrita</span>
             </h2>
 
             <label className="px-4 py-2 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 border border-purple-500/40 text-purple-200 text-xs font-black flex items-center gap-1.5 cursor-pointer">
@@ -605,38 +605,30 @@ export const EssayStudioView: React.FC<EssayStudioViewProps> = ({
             </label>
           </div>
 
-          {/* Critérios obrigatórios de upload manuscrito */}
+          {/* Critérios de foto para boa leitura */}
           <div className="bg-[#0B0F17] border border-purple-500/25 rounded-xl p-3.5 text-xs text-slate-300 space-y-1.5">
             <div className="font-bold text-purple-300 uppercase text-[10px] tracking-wider">
-              Critérios obrigatórios para upload da folha manuscrita (verificação automática):
+              Para uma boa leitura da sua redação:
             </div>
             <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] text-slate-300">
-              <li>• Formato: <strong>JPG, PNG ou WEBP</strong> (máx. 12 MB)</li>
-              <li>• Resolução mínima: <strong>600 × 600 px</strong></li>
+              <li>• Formato: <strong>JPG, PNG ou WEBP</strong> (até 12 MB)</li>
+              <li>• Foto nítida e bem enquadrada</li>
               <li>• Caneta <strong>preta ou azul escura</strong> sobre folha pautada</li>
-              <li>• Boa iluminação uniforme, sem sombras e sem flash estourado</li>
+              <li>• Boa iluminação, sem sombras ou flash forte</li>
             </ul>
           </div>
 
           {ocrResult && (
             <div className="bg-[#0B0F17] border border-[#24324D] rounded-xl p-3.5 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full font-bold border ${
-                      ocrResult.isLegibleForGrading
-                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
-                        : 'bg-red-500/15 text-red-300 border-red-500/40'
-                    }`}
-                  >
-                    Legibilidade Física: {Math.round(ocrResult.legibilityScore * 100)}%
-                  </span>
-                  <span className="px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-200 font-mono">
-                    Incerteza Óptica σ_OCR = ±{ocrResult.uncertaintySigmaOcr}
-                  </span>
-                </div>
-                <span className="text-[11px] font-mono text-slate-400">
-                  Motor: {ocrResult.modelUsed}
+                <span
+                  className={`px-2.5 py-0.5 rounded-full font-bold border ${
+                    ocrResult.isLegibleForGrading
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                      : 'bg-red-500/15 text-red-300 border-red-500/40'
+                  }`}
+                >
+                  Legibilidade: {Math.round(ocrResult.legibilityScore * 100)}%
                 </span>
               </div>
 
@@ -646,7 +638,7 @@ export const EssayStudioView: React.FC<EssayStudioViewProps> = ({
                 <div className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/25 rounded-lg p-2.5 flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                   <span>
-                    <strong>Palavras com dúvida óptica para você conferir no texto abaixo:</strong>{' '}
+                    <strong>Confira estas palavras no texto abaixo:</strong>{' '}
                     {ocrResult.uncertainWords.join(', ')}
                   </span>
                 </div>

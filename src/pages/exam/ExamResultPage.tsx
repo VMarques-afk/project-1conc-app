@@ -102,7 +102,7 @@ export function ExamResultPage() {
         {/* Métricas complementares */}
         <div className="mt-6 grid gap-3 border-t border-[var(--border-subtle)] pt-5 sm:grid-cols-3">
           <div className="rounded-xl bg-[var(--surface-subtle)] px-4 py-3">
-            <p className="text-[11px] text-[var(--ink-muted)]">Tempo em Ambiente Blindado</p>
+            <p className="text-[11px] text-[var(--ink-muted)]">Tempo de prova</p>
             <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-[var(--ink-primary)]">
               <Clock className="h-4 w-4 text-[var(--accent)]" />
               {formattedTime}
@@ -142,7 +142,7 @@ export function ExamResultPage() {
           className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-2.5 text-xs font-semibold text-[var(--ink-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
         >
           <RotateCcw className="h-3.5 w-3.5" />
-          Refazer em Modo Blindado
+          Refazer prova
         </Link>
 
         <div className="flex items-center gap-2.5">
