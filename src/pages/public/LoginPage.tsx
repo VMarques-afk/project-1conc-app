@@ -1,20 +1,22 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Compass, Lock, Mail, Sparkles } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, Compass, Lock, Mail, Sparkles } from 'lucide-react';
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
+import { authenticateCloudCandidate } from '../../services/cloudSyncService.ts';
 import { MOTIVATIONAL_QUOTES } from '../../mocks/motivationalQuotes.ts';
 
 /**
- * Rota /login — Split-Screen
- * Esquerda: Formulário limpo de Login/Senha + acessos rápidos de demonstração.
- * Direita: Painel fluido e sutilmente animado exibindo frases motivacionais sobre constância.
+ * Rota /login — Split-Screen com Supabase Auth Real (isolamento RLS por aluno)
  */
 export function LoginPage() {
   const { login } = useStudentSession();
   const navigate = useNavigate();
 
-  const [email, setEmail] = useState('mariana.silva@1conc.com.br');
-  const [password, setPassword] = useState('••••••••••••');
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
   const [quoteIndex, setQuoteIndex] = useState(0);
 
   useEffect(() => {
@@ -26,14 +28,26 @@ export function LoginPage() {
 
   const currentQuote = MOTIVATIONAL_QUOTES[quoteIndex];
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const { redirectTo } = login({ email });
-    navigate(redirectTo, { replace: true });
+    setErrorMsg('');
+    setIsLoading(true);
+    try {
+      const cloudSession = await authenticateCloudCandidate(email, password, authMode);
+      const { redirectTo } = await login({
+        userId: cloudSession.userId,
+        email: cloudSession.email,
+      });
+      navigate(redirectTo, { replace: true });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Falha na autenticação.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const handleQuickDemoWorkspace = () => {
-    const { redirectTo } = login({
+  const handleQuickDemoWorkspace = async () => {
+    const { redirectTo } = await login({
       email: email || 'aluno.demo@1conc.com.br',
       skipOnboardingForDemo: true,
     });
@@ -75,6 +89,44 @@ export function LoginPage() {
           </div>
 
           <form onSubmit={handleSubmit} className="mt-8 space-y-5">
+            <div className="flex gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] p-1 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('signin');
+                  setErrorMsg('');
+                }}
+                className={`flex-1 rounded-lg py-2 transition ${
+                  authMode === 'signin'
+                    ? 'bg-[var(--accent)] text-white'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                Entrar na conta
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('signup');
+                  setErrorMsg('');
+                }}
+                className={`flex-1 rounded-lg py-2 transition ${
+                  authMode === 'signup'
+                    ? 'bg-[var(--accent)] text-white'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                Criar conta isolada
+              </button>
+            </div>
+
+            {errorMsg && (
+              <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <label
                 htmlFor="login-email"
@@ -104,7 +156,9 @@ export function LoginPage() {
                 >
                   Senha
                 </label>
-                <span className="text-[11px] text-[var(--ink-muted)]">MVP com autenticação mockada</span>
+                <span className="text-[11px] text-[var(--ink-muted)]">
+                  Dados isolados por aluno (Supabase RLS)
+                </span>
               </div>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
@@ -122,9 +176,14 @@ export function LoginPage() {
 
             <button
               type="submit"
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-3.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[var(--accent-hover)]"
+              disabled={isLoading}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-3.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[var(--accent-hover)] disabled:opacity-50"
             >
-              Entrar e Iniciar Jornada
+              {isLoading
+                ? 'Autenticando...'
+                : authMode === 'signup'
+                  ? 'Criar Conta Isolada'
+                  : 'Entrar e Iniciar Jornada'}
               <ArrowRight className="h-4 w-4" />
             </button>
           </form>

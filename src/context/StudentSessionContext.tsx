@@ -9,14 +9,29 @@ import React, {
 import type {
   AbandonmentPenaltyRecord,
   ExamBoard,
+  ExamKind,
   ExamSubmissionResult,
   StudentLevel,
   StudentProfile,
   StudyArea,
 } from '../types/mvp.ts';
 import { AREA_CATALOG } from '../mocks/areas.ts';
+import {
+  getCloudAuthSession,
+  signOutCloudSession,
+} from '../services/cloudSyncService.ts';
+import {
+  fetchStudentProfileFromCloud,
+  recordExamAbandonmentToCloud,
+  recordExamCompletionToCloud,
+  upsertStudentProfileToCloud,
+} from '../services/studentProfileSync.ts';
 
-const STORAGE_KEY = '1conc_mvp_session_v1';
+const STORAGE_PREFIX = '1conc_mvp_session_v2_';
+
+function storageKeyForUser(userId?: string): string {
+  return `${STORAGE_PREFIX}${userId || 'local_demo'}`;
+}
 
 interface PersistedSession {
   isAuthenticated: boolean;
@@ -24,24 +39,27 @@ interface PersistedSession {
 }
 
 const DEFAULT_STUDENT: StudentProfile = {
+  userId: undefined,
   name: 'Candidato 1Conc',
   email: 'aluno@1conc.com.br',
   area: 'direito',
   targetConcurso: AREA_CATALOG.direito.targetConcursos[0],
   board: 'FGV',
   level: 'intermediario',
+  selectedSubjects: [],
   onboardingCompleted: false,
   diagnosticCompleted: false,
-  streakDays: 12,
+  streakDays: 1,
+  integrityScore: 100,
   penalties: [],
   examResults: {},
 };
 
-function loadInitialSession(): PersistedSession {
+function loadSessionByUserId(userId?: string): PersistedSession {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(storageKeyForUser(userId));
     if (!raw) {
-      return { isAuthenticated: false, student: DEFAULT_STUDENT };
+      return { isAuthenticated: false, student: { ...DEFAULT_STUDENT, userId } };
     }
     const parsed = JSON.parse(raw) as Partial<PersistedSession>;
     return {
@@ -49,6 +67,14 @@ function loadInitialSession(): PersistedSession {
       student: {
         ...DEFAULT_STUDENT,
         ...(parsed.student ?? {}),
+        userId: userId ?? parsed.student?.userId,
+        selectedSubjects: Array.isArray(parsed.student?.selectedSubjects)
+          ? parsed.student.selectedSubjects
+          : [],
+        integrityScore:
+          typeof parsed.student?.integrityScore === 'number'
+            ? Math.max(0, Math.min(100, parsed.student.integrityScore))
+            : 100,
         penalties: Array.isArray(parsed.student?.penalties)
           ? parsed.student.penalties
           : [],
@@ -59,7 +85,7 @@ function loadInitialSession(): PersistedSession {
       },
     };
   } catch {
-    return { isAuthenticated: false, student: DEFAULT_STUDENT };
+    return { isAuthenticated: false, student: { ...DEFAULT_STUDENT, userId } };
   }
 }
 
@@ -68,9 +94,11 @@ interface OnboardingPayload {
   targetConcurso: string;
   board: ExamBoard;
   level: StudentLevel;
+  selectedSubjects?: string[];
 }
 
 interface LoginOptions {
+  userId?: string;
   email: string;
   name?: string;
   skipOnboardingForDemo?: boolean;
@@ -80,13 +108,15 @@ interface LoginOptions {
 interface StudentSessionContextValue {
   isAuthenticated: boolean;
   student: StudentProfile;
-  login: (options: LoginOptions) => { redirectTo: string };
+  login: (options: LoginOptions) => Promise<{ redirectTo: string }>;
   logout: () => void;
   completeOnboarding: (payload: OnboardingPayload) => void;
   switchArea: (area: StudyArea) => void;
-  recordExamSubmission: (result: ExamSubmissionResult) => void;
+  updateSelectedSubjects: (subjects: string[]) => void;
+  recordExamSubmission: (result: ExamSubmissionResult, examKind?: ExamKind) => void;
   recordAbandonmentPenalty: (
-    payload: Omit<AbandonmentPenaltyRecord, 'id' | 'abandonedAt' | 'penaltyPoints'>
+    payload: Omit<AbandonmentPenaltyRecord, 'id' | 'abandonedAt' | 'penaltyPoints'>,
+    examKind?: ExamKind
   ) => AbandonmentPenaltyRecord;
   resetOnboardingForTest: () => void;
 }
@@ -94,23 +124,49 @@ interface StudentSessionContextValue {
 const StudentSessionContext = createContext<StudentSessionContextValue | null>(null);
 
 export function StudentSessionProvider({ children }: { children: React.ReactNode }) {
-  const [session, setSession] = useState<PersistedSession>(loadInitialSession);
+  const [session, setSession] = useState<PersistedSession>(() => {
+    const cloudSession = getCloudAuthSession();
+    return loadSessionByUserId(cloudSession?.userId);
+  });
 
   // Sincroniza o sistema de temas dinâmicos via atributo `data-theme` no root
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', session.student.area);
   }, [session.student.area]);
 
-  // Persiste sessão mockada no localStorage para manter continuidade entre recarregamentos
+  // Isola o cache local ESTRITAMENTE por user_id (trocar de conta nunca mistura dados!)
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+      const key = storageKeyForUser(session.student.userId);
+      localStorage.setItem(key, JSON.stringify(session));
     } catch {
       // Ignora erro de cota em modo privado
     }
   }, [session]);
 
-  const login = useCallback((options: LoginOptions) => {
+  // Quando há sessão real no Supabase, hidrata o perfil isolado da nuvem (RLS)
+  useEffect(() => {
+    const cloudSession = getCloudAuthSession();
+    if (!cloudSession?.userId || !session.isAuthenticated) return;
+
+    let cancelled = false;
+    fetchStudentProfileFromCloud().then((remoteProfile) => {
+      if (cancelled || !remoteProfile) return;
+      setSession((prev) => ({
+        ...prev,
+        student: {
+          ...prev.student,
+          ...remoteProfile,
+          userId: cloudSession.userId,
+        },
+      }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [session.isAuthenticated]);
+
+  const login = useCallback(async (options: LoginOptions) => {
     const cleanEmail = options.email.trim() || 'aluno@1conc.com.br';
     const inferredName =
       options.name?.trim() ||
@@ -119,89 +175,145 @@ export function StudentSessionProvider({ children }: { children: React.ReactNode
         .replace(/[._-]+/g, ' ')
         .replace(/\b\w/g, (c) => c.toUpperCase());
 
-    const area: StudyArea = options.presetArea ?? session.student.area ?? 'direito';
-    const shouldSkip = Boolean(options.skipOnboardingForDemo);
+    const storedForUser = loadSessionByUserId(options.userId);
+    const remoteProfile = options.userId
+      ? await fetchStudentProfileFromCloud()
+      : null;
 
-    setSession((prev) => ({
+    const mergedStudent: StudentProfile = {
+      ...storedForUser.student,
+      ...(remoteProfile ?? {}),
+      userId: options.userId,
+      email: cleanEmail,
+      name: remoteProfile?.name || storedForUser.student.name || inferredName,
+      area: options.presetArea ?? remoteProfile?.area ?? storedForUser.student.area ?? 'direito',
+      onboardingCompleted: options.skipOnboardingForDemo
+        ? true
+        : Boolean(remoteProfile?.onboardingCompleted ?? storedForUser.student.onboardingCompleted),
+      diagnosticCompleted: options.skipOnboardingForDemo
+        ? true
+        : Boolean(remoteProfile?.diagnosticCompleted ?? storedForUser.student.diagnosticCompleted),
+    };
+
+    if (options.presetArea) {
+      mergedStudent.targetConcurso = AREA_CATALOG[options.presetArea].targetConcursos[0];
+    }
+
+    setSession({
       isAuthenticated: true,
-      student: {
-        ...prev.student,
-        email: cleanEmail,
-        name: inferredName,
-        area,
-        targetConcurso: options.presetArea
-          ? AREA_CATALOG[area].targetConcursos[0]
-          : prev.student.targetConcurso,
-        onboardingCompleted: shouldSkip ? true : prev.student.onboardingCompleted,
-        diagnosticCompleted: shouldSkip ? true : prev.student.diagnosticCompleted,
-      },
-    }));
+      student: mergedStudent,
+    });
 
-    if (shouldSkip) {
+    if (options.userId) {
+      void upsertStudentProfileToCloud(mergedStudent);
+    }
+
+    if (options.skipOnboardingForDemo) {
       return { redirectTo: '/evolucao' };
     }
-    if (!session.student.onboardingCompleted) {
+    if (!mergedStudent.onboardingCompleted) {
       return { redirectTo: '/onboarding' };
     }
-    if (!session.student.diagnosticCompleted) {
+    if (!mergedStudent.diagnosticCompleted) {
       return { redirectTo: '/diagnostico' };
     }
     return { redirectTo: '/evolucao' };
-  }, [session.student.area, session.student.diagnosticCompleted, session.student.onboardingCompleted]);
+  }, []);
 
   const logout = useCallback(() => {
-    setSession((prev) => ({
-      ...prev,
+    signOutCloudSession();
+    setSession({
       isAuthenticated: false,
-    }));
+      student: DEFAULT_STUDENT,
+    });
   }, []);
 
   const completeOnboarding = useCallback((payload: OnboardingPayload) => {
-    setSession((prev) => ({
-      ...prev,
-      student: {
+    setSession((prev) => {
+      const updatedStudent: StudentProfile = {
         ...prev.student,
         area: payload.area,
         targetConcurso: payload.targetConcurso,
         board: payload.board,
         level: payload.level,
+        selectedSubjects: payload.selectedSubjects ?? prev.student.selectedSubjects,
         onboardingCompleted: true,
-      },
-    }));
+      };
+      if (updatedStudent.userId) {
+        void upsertStudentProfileToCloud(updatedStudent);
+      }
+      return { ...prev, student: updatedStudent };
+    });
   }, []);
 
   const switchArea = useCallback((area: StudyArea) => {
-    setSession((prev) => ({
-      ...prev,
-      student: {
+    setSession((prev) => {
+      const updatedStudent: StudentProfile = {
         ...prev.student,
         area,
         targetConcurso: AREA_CATALOG[area].targetConcursos[0],
         board: AREA_CATALOG[area].recommendedBoards[0],
-      },
-    }));
+        // Limpa seleção de matérias ao trocar de área para nunca misturar disciplinas
+        selectedSubjects: [],
+      };
+      if (updatedStudent.userId) {
+        void upsertStudentProfileToCloud(updatedStudent);
+      }
+      return { ...prev, student: updatedStudent };
+    });
   }, []);
 
-  const recordExamSubmission = useCallback((result: ExamSubmissionResult) => {
-    setSession((prev) => ({
-      ...prev,
-      student: {
+  const updateSelectedSubjects = useCallback((subjects: string[]) => {
+    setSession((prev) => {
+      const clean = Array.from(new Set(subjects.map((s) => s.trim()).filter(Boolean)));
+      const updatedStudent: StudentProfile = {
         ...prev.student,
-        diagnosticCompleted: result.isDiagnostic
-          ? true
-          : prev.student.diagnosticCompleted,
-        examResults: {
-          ...prev.student.examResults,
-          [result.examId]: result,
-        },
-      },
-    }));
+        selectedSubjects: clean,
+      };
+      if (updatedStudent.userId) {
+        void upsertStudentProfileToCloud(updatedStudent);
+      }
+      return { ...prev, student: updatedStudent };
+    });
   }, []);
+
+  const recordExamSubmission = useCallback(
+    (result: ExamSubmissionResult, examKind?: ExamKind) => {
+      const resolvedKind: ExamKind =
+        examKind || (result.isDiagnostic ? 'diagnostico' : 'avaliativa_real');
+
+      setSession((prev) => {
+        const updatedStudent: StudentProfile = {
+          ...prev.student,
+          diagnosticCompleted: result.isDiagnostic
+            ? true
+            : prev.student.diagnosticCompleted,
+          // Recupera +3 pontos de integridade ao concluir com sucesso uma Prova Avaliativa Real
+          integrityScore:
+            resolvedKind === 'avaliativa_real'
+              ? Math.min(100, prev.student.integrityScore + 3)
+              : prev.student.integrityScore,
+          examResults: {
+            ...prev.student.examResults,
+            [result.examId]: result,
+          },
+        };
+        if (updatedStudent.userId) {
+          void upsertStudentProfileToCloud(updatedStudent);
+          void recordExamCompletionToCloud(result, resolvedKind);
+        }
+        return { ...prev, student: updatedStudent };
+      });
+    },
+    []
+  );
 
   const recordAbandonmentPenalty = useCallback(
     (
-      payload: Omit<AbandonmentPenaltyRecord, 'id' | 'abandonedAt' | 'penaltyPoints'>
+      payload: Omit<AbandonmentPenaltyRecord, 'id' | 'abandonedAt' | 'penaltyPoints'>,
+      examKind: ExamKind = 'avaliativa_real'
     ): AbandonmentPenaltyRecord => {
+      const penaltyPoints = examKind === 'orientativa' ? 0 : -15;
       const record: AbandonmentPenaltyRecord = {
         ...payload,
         id: `pen-${Date.now()}`,
@@ -211,16 +323,21 @@ export function StudentSessionProvider({ children }: { children: React.ReactNode
           hour: '2-digit',
           minute: '2-digit',
         }),
-        penaltyPoints: -15,
+        penaltyPoints,
       };
 
-      setSession((prev) => ({
-        ...prev,
-        student: {
+      setSession((prev) => {
+        const updatedStudent: StudentProfile = {
           ...prev.student,
+          integrityScore: Math.max(0, prev.student.integrityScore + penaltyPoints),
           penalties: [record, ...prev.student.penalties],
-        },
-      }));
+        };
+        if (updatedStudent.userId && penaltyPoints < 0) {
+          void upsertStudentProfileToCloud(updatedStudent);
+          void recordExamAbandonmentToCloud(record, updatedStudent.board, examKind);
+        }
+        return { ...prev, student: updatedStudent };
+      });
 
       return record;
     },
@@ -228,14 +345,17 @@ export function StudentSessionProvider({ children }: { children: React.ReactNode
   );
 
   const resetOnboardingForTest = useCallback(() => {
-    setSession((prev) => ({
-      ...prev,
-      student: {
+    setSession((prev) => {
+      const updatedStudent: StudentProfile = {
         ...prev.student,
         onboardingCompleted: false,
         diagnosticCompleted: false,
-      },
-    }));
+      };
+      if (updatedStudent.userId) {
+        void upsertStudentProfileToCloud(updatedStudent);
+      }
+      return { ...prev, student: updatedStudent };
+    });
   }, []);
 
   const value = useMemo<StudentSessionContextValue>(
@@ -246,6 +366,7 @@ export function StudentSessionProvider({ children }: { children: React.ReactNode
       logout,
       completeOnboarding,
       switchArea,
+      updateSelectedSubjects,
       recordExamSubmission,
       recordAbandonmentPenalty,
       resetOnboardingForTest,
@@ -257,6 +378,7 @@ export function StudentSessionProvider({ children }: { children: React.ReactNode
       logout,
       completeOnboarding,
       switchArea,
+      updateSelectedSubjects,
       recordExamSubmission,
       recordAbandonmentPenalty,
       resetOnboardingForTest,

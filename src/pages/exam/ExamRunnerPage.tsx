@@ -7,7 +7,7 @@ import {
   Flag,
   Lock,
 } from 'lucide-react';
-import type { WrongQuestionDiagnosis } from '../../types/mvp.ts';
+import type { ExamKind, WrongQuestionDiagnosis } from '../../types/mvp.ts';
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
 import { useExamFocus } from '../../layouts/ExamFocusLayout.tsx';
 import {
@@ -51,6 +51,14 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
   const totalQuestions = exam.questions.length;
   const currentQuestion = exam.questions[currentIndex];
 
+  const resolvedExamKind: ExamKind = exam.examKind
+    ? exam.examKind
+    : exam.isDiagnostic
+      ? 'diagnostico'
+      : exam.category === 'revisao'
+        ? 'orientativa'
+        : 'avaliativa_real';
+
   // Mantém a barra blindada sincronizada com progresso atual
   useEffect(() => {
     syncExamMeta({
@@ -60,6 +68,7 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
       totalQuestions,
       durationMinutes: exam.durationMinutes,
       isDiagnostic: Boolean(exam.isDiagnostic),
+      examKind: resolvedExamKind,
     });
   }, [
     answeredCount,
@@ -67,6 +76,7 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
     exam.id,
     exam.isDiagnostic,
     exam.title,
+    resolvedExamKind,
     syncExamMeta,
     totalQuestions,
   ]);
@@ -107,24 +117,27 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
 
     const scorePercent = Math.round((correctCount / totalQuestions) * 100);
 
-    recordExamSubmission({
-      examId: exam.id,
-      examTitle: exam.title,
-      area: exam.area,
-      board: exam.board,
-      completedAt: new Date().toLocaleString('pt-BR', {
-        day: '2-digit',
-        month: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
-      totalQuestions,
-      correctCount,
-      scorePercent,
-      elapsedSeconds,
-      isDiagnostic: Boolean(exam.isDiagnostic),
-      wrongDiagnoses,
-    });
+    recordExamSubmission(
+      {
+        examId: exam.id,
+        examTitle: exam.title,
+        area: exam.area,
+        board: exam.board,
+        completedAt: new Date().toLocaleString('pt-BR', {
+          day: '2-digit',
+          month: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+        totalQuestions,
+        correctCount,
+        scorePercent,
+        elapsedSeconds,
+        isDiagnostic: Boolean(exam.isDiagnostic),
+        wrongDiagnoses,
+      },
+      resolvedExamKind
+    );
 
     // Libera a saída limpa do ExamFocusLayout sem acionar o modal punitivo
     allowCleanExit();

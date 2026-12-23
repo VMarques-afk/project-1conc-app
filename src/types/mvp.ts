@@ -36,6 +36,8 @@ export interface MockExamQuestion {
   recommendedMaterialTitle: string;
 }
 
+export type ExamKind = 'diagnostico' | 'orientativa' | 'avaliativa_real';
+
 export interface MockExam {
   id: string;
   title: string;
@@ -44,6 +46,7 @@ export interface MockExam {
   board: ExamBoard;
   durationMinutes: number;
   category: 'diagnostico' | 'simulado' | 'ineditas' | 'revisao';
+  examKind?: ExamKind;
   isDiagnostic?: boolean;
   questions: MockExamQuestion[];
 }
@@ -143,15 +146,18 @@ export interface ErrorNotebookEntry {
 }
 
 export interface StudentProfile {
+  userId?: string;
   name: string;
   email: string;
   area: StudyArea;
   targetConcurso: string;
   board: ExamBoard;
   level: StudentLevel;
+  selectedSubjects: string[]; // Matérias de interesse escolhidas pelo aluno dentro da sua área
   onboardingCompleted: boolean;
   diagnosticCompleted: boolean;
   streakDays: number;
+  integrityScore: number; // 0..100 (cai ao abandonar provas avaliativas reais no meio)
   penalties: AbandonmentPenaltyRecord[];
   examResults: Record<string, ExamSubmissionResult>;
 }

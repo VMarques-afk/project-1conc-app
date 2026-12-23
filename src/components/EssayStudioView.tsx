@@ -60,20 +60,59 @@ function formatWritingClock(seconds: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_UPLOAD_BYTES = 12 * 1024 * 1024; // 12 MB
+const MIN_IMAGE_DIM = 600; // Mínimo 600x600px para leitura óptica confiável de caligrafia
+
 /**
- * Redimensiona e comprime a foto da folha manuscrita em memória (máx 1600px, JPEG 0.82)
- * para consumo mínimo de RAM/rede e descarte imediato após a transcrição óptica.
+ * Valida critérios objetivos da foto ANTES de enviar ao Gemini Multimodal:
+ * - Tipo de arquivo (JPG/PNG/WEBP) e tamanho máximo (12 MB)
+ * - Resolução mínima (600x600px)
+ * - Luminosidade média (rejeita fotos muito escuras < 42 ou estouradas > 246)
+ * - Contraste (desvio padrão mínimo >= 20 para garantir tinta legível sobre o papel)
+ * Redimensiona em memória (máx 1600px, JPEG 0.82) e descarta o arquivo bruto após transcrição.
  */
 function compressImageFileToBase64(
   file: File
-): Promise<{ base64NoPrefix: string; previewDataUrl: string; mimeType: string }> {
+): Promise<{
+  base64NoPrefix: string;
+  previewDataUrl: string;
+  mimeType: string;
+  qualityReport: { width: number; height: number; brightness: number; contrast: number };
+}> {
   return new Promise((resolve, reject) => {
+    if (!ALLOWED_IMAGE_MIMES.has(file.type)) {
+      reject(
+        new Error(
+          'Formato inválido. Envie uma foto da redação manuscrita em JPG, PNG ou WEBP.'
+        )
+      );
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      reject(
+        new Error(
+          'Arquivo acima do limite de 12 MB. Reduza o tamanho da imagem antes de enviar.'
+        )
+      );
+      return;
+    }
+
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Falha ao ler arquivo de imagem.'));
     reader.onload = () => {
       const img = new Image();
-      img.onerror = () => reject(new Error('Formato de imagem inválido.'));
+      img.onerror = () => reject(new Error('Formato de imagem inválido ou corrompido.'));
       img.onload = () => {
+        if (img.naturalWidth < MIN_IMAGE_DIM || img.naturalHeight < MIN_IMAGE_DIM) {
+          reject(
+            new Error(
+              `Resolução muito baixa (${img.naturalWidth}×${img.naturalHeight}px). Use uma foto de pelo menos ${MIN_IMAGE_DIM}×${MIN_IMAGE_DIM}px para leitura precisa.`
+            )
+          );
+          return;
+        }
+
         const MAX_DIM = 1600;
         let { width, height } = img;
         if (width > MAX_DIM || height > MAX_DIM) {
@@ -92,10 +131,67 @@ function compressImageFileToBase64(
         }
 
         ctx.drawImage(img, 0, 0, width, height);
+
+        // Amostragem leve para medir luminosidade e contraste da tinta sobre o papel
+        const sampleW = Math.min(160, width);
+        const sampleH = Math.min(160, height);
+        const sampleCanvas = document.createElement('canvas');
+        sampleCanvas.width = sampleW;
+        sampleCanvas.height = sampleH;
+        const sCtx = sampleCanvas.getContext('2d');
+        let brightness = 150;
+        let contrast = 45;
+
+        if (sCtx) {
+          sCtx.drawImage(canvas, 0, 0, sampleW, sampleH);
+          const pixels = sCtx.getImageData(0, 0, sampleW, sampleH).data;
+          let sum = 0;
+          let sumSq = 0;
+          const count = pixels.length / 4;
+          for (let i = 0; i < pixels.length; i += 4) {
+            const lum = 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
+            sum += lum;
+            sumSq += lum * lum;
+          }
+          brightness = Math.round(sum / Math.max(1, count));
+          const variance = Math.max(0, sumSq / Math.max(1, count) - brightness * brightness);
+          contrast = Math.round(Math.sqrt(variance));
+
+          if (brightness < 42) {
+            reject(
+              new Error(
+                'Foto muito escura para transcrição confiável. Fotografe em ambiente bem iluminado e sem sombras.'
+              )
+            );
+            return;
+          }
+          if (brightness > 246) {
+            reject(
+              new Error(
+                'Foto excessivamente clara / estourada (excesso de flash). Tire outra sem flash direto.'
+              )
+            );
+            return;
+          }
+          if (contrast < 18) {
+            reject(
+              new Error(
+                'Baixo contraste detectado (folha sem nitidez ou caneta muito clara). Use caneta preta ou azul escura e foque bem a câmera.'
+              )
+            );
+            return;
+          }
+        }
+
         const mimeType = 'image/jpeg';
         const dataUrl = canvas.toDataURL(mimeType, 0.82);
         const base64NoPrefix = dataUrl.split(',')[1] || '';
-        resolve({ base64NoPrefix, previewDataUrl: dataUrl, mimeType });
+        resolve({
+          base64NoPrefix,
+          previewDataUrl: dataUrl,
+          mimeType,
+          qualityReport: { width, height, brightness, contrast },
+        });
       };
       img.src = String(reader.result);
     };
@@ -500,13 +596,26 @@ export const EssayStudioView: React.FC<EssayStudioViewProps> = ({
               <span>Enviar Foto da Redação Manuscrita</span>
               <input
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp"
                 capture="environment"
                 disabled={Boolean(busyMessage)}
                 onChange={handlePhotoUpload}
                 className="hidden"
               />
             </label>
+          </div>
+
+          {/* Critérios obrigatórios de upload manuscrito */}
+          <div className="bg-[#0B0F17] border border-purple-500/25 rounded-xl p-3.5 text-xs text-slate-300 space-y-1.5">
+            <div className="font-bold text-purple-300 uppercase text-[10px] tracking-wider">
+              Critérios obrigatórios para upload da folha manuscrita (verificação automática):
+            </div>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] text-slate-300">
+              <li>• Formato: <strong>JPG, PNG ou WEBP</strong> (máx. 12 MB)</li>
+              <li>• Resolução mínima: <strong>600 × 600 px</strong></li>
+              <li>• Caneta <strong>preta ou azul escura</strong> sobre folha pautada</li>
+              <li>• Boa iluminação uniforme, sem sombras e sem flash estourado</li>
+            </ul>
           </div>
 
           {ocrResult && (

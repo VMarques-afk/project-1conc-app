@@ -5,12 +5,13 @@ import type { StudyMaterialItem } from '../../types/mvp.ts';
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
 import { AREA_CATALOG } from '../../mocks/areas.ts';
 import { getMaterialsByArea } from '../../mocks/studyHub.ts';
+import { SubjectInterestSelector } from '../../components/mvp/SubjectInterestSelector.tsx';
 
 /**
- * Rota /materiais — Biblioteca de Materiais Cirúrgicos da Área
+ * Rota /materiais — Biblioteca Isolada por Área e Matérias Selecionadas pelo Aluno
  */
 export function MaterialsPage() {
-  const { student } = useStudentSession();
+  const { student, updateSelectedSubjects } = useStudentSession();
   const [searchParams] = useSearchParams();
   const areaMeta = AREA_CATALOG[student.area];
 
@@ -19,10 +20,27 @@ export function MaterialsPage() {
   const [readingMaterial, setReadingMaterial] = useState<StudyMaterialItem | null>(null);
 
   const materials = useMemo(() => {
-    const items = getMaterialsByArea(student.area);
+    // Isolamento estrito: carrega SOMENTE materiais da área ativa do aluno
+    let items = getMaterialsByArea(student.area);
+
+    // Se o aluno selecionou matérias de interesse, filtra prioritariamente por elas
+    if (student.selectedSubjects.length > 0) {
+      const normalizedChosen = student.selectedSubjects.map((s) => s.toLowerCase());
+      const matching = items.filter((m) =>
+        normalizedChosen.some(
+          (sel) =>
+            m.subject.toLowerCase().includes(sel) ||
+            sel.includes(m.subject.toLowerCase())
+        )
+      );
+      if (matching.length > 0) {
+        items = matching;
+      }
+    }
+
     if (selectedType === 'Todos') return items;
     return items.filter((m) => m.type.toLowerCase().includes(selectedType.toLowerCase()));
-  }, [selectedType, student.area]);
+  }, [selectedType, student.area, student.selectedSubjects]);
 
   return (
     <div className="animate-fade-slide space-y-6">
@@ -56,6 +74,14 @@ export function MaterialsPage() {
           ))}
         </div>
       </div>
+
+      {/* Seletor de matérias de interesse isolado na área ativa */}
+      <SubjectInterestSelector
+        area={student.area}
+        selectedSubjects={student.selectedSubjects}
+        onChange={updateSelectedSubjects}
+        compact
+      />
 
       <div className="grid gap-5 md:grid-cols-3">
         {materials.map((item) => (

@@ -12,6 +12,7 @@ import { Clock, LogOut, ShieldCheck } from 'lucide-react';
 import { useStudentSession } from '../context/StudentSessionContext.tsx';
 import { AREA_CATALOG } from '../mocks/areas.ts';
 import { AbandonExamModal } from '../components/mvp/AbandonExamModal.tsx';
+import type { ExamKind } from '../types/mvp.ts';
 
 export interface ActiveExamMeta {
   examId: string;
@@ -20,6 +21,7 @@ export interface ActiveExamMeta {
   totalQuestions: number;
   durationMinutes: number;
   isDiagnostic: boolean;
+  examKind?: ExamKind;
 }
 
 interface ExamFocusContextValue {
@@ -108,14 +110,22 @@ export function ExamFocusLayout() {
   };
 
   const handleConfirmAbandon = () => {
-    recordAbandonmentPenalty({
-      examId: examMeta.examId,
-      examTitle: examMeta.examTitle,
-      area: student.area,
-      answeredCount: examMeta.answeredCount,
-      totalQuestions: examMeta.totalQuestions,
-      reason: 'Desistência voluntária antes da conclusão da prova blindada.',
-    });
+    const examKind: ExamKind =
+      examMeta.examKind ?? (examMeta.isDiagnostic ? 'diagnostico' : 'avaliativa_real');
+    recordAbandonmentPenalty(
+      {
+        examId: examMeta.examId,
+        examTitle: examMeta.examTitle,
+        area: student.area,
+        answeredCount: examMeta.answeredCount,
+        totalQuestions: examMeta.totalQuestions,
+        reason:
+          examKind === 'avaliativa_real'
+            ? 'Desistência voluntária no meio de uma Prova Avaliativa Real.'
+            : 'Saída antecipada do teste diagnóstico/orientativo (sem penalidade).',
+      },
+      examKind
+    );
 
     cleanExitRef.current = true;
     setManualAbandonModalOpen(false);
@@ -191,12 +201,15 @@ export function ExamFocusLayout() {
           <Outlet />
         </main>
 
-        {/* Modal Punitivo de Abandono */}
+        {/* Modal de Abandono (Severo para Avaliativa Real / Suave para Orientativa) */}
         <AbandonExamModal
           isOpen={isModalOpen}
           examTitle={examMeta.examTitle}
           answeredCount={examMeta.answeredCount}
           totalQuestions={examMeta.totalQuestions}
+          examKind={
+            examMeta.examKind ?? (examMeta.isDiagnostic ? 'diagnostico' : 'avaliativa_real')
+          }
           onCancel={handleStayInExam}
           onConfirmAbandon={handleConfirmAbandon}
         />

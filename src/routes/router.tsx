@@ -18,6 +18,7 @@ import { EditaisPage } from '../pages/app/EditaisPage.tsx';
 import { MaterialsPage } from '../pages/app/MaterialsPage.tsx';
 import { AreaJournalPage } from '../pages/app/AreaJournalPage.tsx';
 import { ErrorNotebookPage } from '../pages/app/ErrorNotebookPage.tsx';
+import { EssayStudioPage } from '../pages/app/EssayStudioPage.tsx';
 
 /**
  * Roteamento principal com 3 Layouts Estritamente Isolados:
@@ -87,6 +88,10 @@ export const appRouter = createBrowserRouter([
           {
             path: '/provas',
             element: <ExamsListPage />,
+          },
+          {
+            path: '/redacao',
+            element: <EssayStudioPage />,
           },
           {
             path: '/prova/:id/resultado',
