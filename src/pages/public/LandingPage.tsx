@@ -32,10 +32,10 @@ const CORE_BENEFITS = [
   {
     id: 'jornal-filtrado',
     icon: Newspaper,
-    eyebrow: '03 • Jornal Filtrado por Área',
-    title: 'Editorial limpo, zero ruído de outros concursos',
+    eyebrow: '03 • Notícias da Sua Carreira',
+    title: 'Atualizações que realmente caem na sua prova',
     description:
-      'Quem estuda para Tribunais lê apenas Direito; quem foca em TI ou Carreiras Policiais recebe notícias, bancas e leis estritamente da sua área.',
+      'Receba mudanças de leis, decisões recentes e novidades de bancas ligadas ao concurso que você escolheu — sem perder tempo com o que não cai.',
   },
   {
     id: 'diagnostico',
@@ -104,7 +104,7 @@ export function LandingPage() {
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent)]" />
-                Jornal 100% sem ruído
+                Notícias da sua carreira
               </span>
             </div>
           </div>

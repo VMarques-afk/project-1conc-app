@@ -46,14 +46,6 @@ export function LoginPage() {
     }
   };
 
-  const handleQuickDemoWorkspace = async () => {
-    const { redirectTo } = await login({
-      email: email || 'aluno.demo@1conc.com.br',
-      skipOnboardingForDemo: true,
-    });
-    navigate(redirectTo, { replace: true });
-  };
-
   return (
     <div className="grid min-h-screen lg:grid-cols-2">
       {/* Lado Esquerdo: Formulário de Autenticação */}
@@ -182,27 +174,6 @@ export function LoginPage() {
               <ArrowRight className="h-4 w-4" />
             </button>
           </form>
-
-          {/* Atalho útil de demonstração para explorar direto o AppLayout */}
-          <div className="mt-6 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 p-4">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold text-[var(--ink-primary)]">
-                  Testar sem cadastro
-                </p>
-                <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
-                  Explore o painel agora antes de criar sua conta.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleQuickDemoWorkspace}
-                className="shrink-0 rounded-lg border border-[var(--accent-border)] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--accent-ink)] transition hover:bg-[var(--accent-soft)]"
-              >
-                Abrir Painel
-              </button>
-            </div>
-          </div>
         </div>
 
         <p className="text-[11px] text-[var(--ink-muted)]">

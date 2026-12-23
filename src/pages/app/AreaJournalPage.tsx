@@ -61,7 +61,7 @@ export function AreaJournalPage() {
           <span className="capitalize">{todayFormatted}</span>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 font-semibold text-[var(--accent-ink)]">
             <ShieldCheck className="h-3.5 w-3.5" />
-            Filtro Estrito: 100% {areaMeta.name} (Zero outras áreas)
+            Atualizações de {areaMeta.name}
           </span>
           <span>Banca foco: {student.board}</span>
         </div>

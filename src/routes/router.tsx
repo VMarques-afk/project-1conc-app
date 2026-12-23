@@ -19,6 +19,7 @@ import { MaterialsPage } from '../pages/app/MaterialsPage.tsx';
 import { AreaJournalPage } from '../pages/app/AreaJournalPage.tsx';
 import { ErrorNotebookPage } from '../pages/app/ErrorNotebookPage.tsx';
 import { EssayStudioPage } from '../pages/app/EssayStudioPage.tsx';
+import { ProfileSettingsPage } from '../pages/app/ProfileSettingsPage.tsx';
 
 /**
  * Roteamento principal com 3 Layouts Estritamente Isolados:
@@ -112,6 +113,10 @@ export const appRouter = createBrowserRouter([
           {
             path: '/caderno-de-erros',
             element: <ErrorNotebookPage />,
+          },
+          {
+            path: '/perfil',
+            element: <ProfileSettingsPage />,
           },
         ],
       },

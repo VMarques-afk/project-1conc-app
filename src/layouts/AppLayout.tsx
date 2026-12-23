@@ -15,7 +15,9 @@ import {
   Newspaper,
   Palette,
   RefreshCcw,
+  Settings,
   ShieldCheck,
+  User,
   X,
 } from 'lucide-react';
 import type { StudyArea } from '../types/mvp.ts';
@@ -171,7 +173,7 @@ export function AppLayout() {
       basePath: '/jornal',
       icon: Newspaper,
       windowTitle: areaMeta.journalTitle,
-      windowSubtitle: 'Zero ruído: 100% filtrado para a sua área selecionada',
+      windowSubtitle: 'Mudanças de leis, decisões e bancas ligadas ao seu concurso',
       items: [
         {
           label: 'Edição Completa de Hoje',
@@ -370,22 +372,52 @@ export function AppLayout() {
 
               {accountOpen && (
                 <div className="animate-dropdown-enter absolute right-0 mt-2 w-72 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-xl">
-                  <div className="border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-4 py-3">
-                    <p className="text-xs font-semibold text-[var(--ink-primary)]">
-                      {student.name}
-                    </p>
-                    <p className="text-[11px] text-[var(--ink-muted)]">{student.email}</p>
-                    <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)]">
+                  {/* Mini card do usuário */}
+                  <div className="border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-4 py-3.5">
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)] text-sm font-bold text-white">
+                        {student.name.charAt(0).toUpperCase()}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-bold text-[var(--ink-primary)]">
+                          {student.name}
+                        </p>
+                        <p className="truncate text-[11px] text-[var(--ink-muted)]">
+                          {student.email}
+                        </p>
+                      </div>
+                    </div>
+                    <p className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)]">
                       <ShieldCheck className="h-3.5 w-3.5" />
                       {student.targetConcurso}
                     </p>
                   </div>
 
-                  {/* Troca rápida de Área / data-theme */}
+                  {/* Atalhos principais da conta */}
+                  <div className="border-b border-[var(--border-subtle)] p-2">
+                    <Link
+                      to="/perfil"
+                      onClick={() => setAccountOpen(false)}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-[var(--ink-primary)] transition hover:bg-[var(--accent-soft)]/70"
+                    >
+                      <User className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      Perfil e informações pessoais
+                    </Link>
+                    <Link
+                      to="/perfil?aba=configuracoes"
+                      onClick={() => setAccountOpen(false)}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-[var(--ink-primary)] transition hover:bg-[var(--accent-soft)]/70"
+                    >
+                      <Settings className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      Configurações
+                    </Link>
+                  </div>
+
+                  {/* Troca rápida de Área */}
                   <div className="border-b border-[var(--border-subtle)] px-4 py-3">
                     <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-[var(--ink-muted)] uppercase">
                       <Palette className="h-3.5 w-3.5 text-[var(--accent)]" />
-                      Área & Tema Dinâmico
+                      Trocar área
                     </p>
                     <div className="grid grid-cols-3 gap-1.5">
                       {AREA_LIST.map((area) => {
@@ -415,12 +447,12 @@ export function AppLayout() {
                       className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs text-[var(--ink-secondary)] transition hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)]"
                     >
                       <RefreshCcw className="h-3.5 w-3.5" />
-                      Reconfigurar Onboarding & Diagnóstico
+                      Refazer diagnóstico inicial
                     </button>
                     <button
                       type="button"
                       onClick={handleLogout}
-                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs text-red-600 transition hover:bg-red-50"
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-red-600 transition hover:bg-red-50"
                     >
                       <LogOut className="h-3.5 w-3.5" />
                       Sair da conta

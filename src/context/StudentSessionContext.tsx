@@ -113,6 +113,14 @@ interface StudentSessionContextValue {
   completeOnboarding: (payload: OnboardingPayload) => void;
   switchArea: (area: StudyArea) => void;
   updateSelectedSubjects: (subjects: string[]) => void;
+  updateProfileInfo: (
+    patch: Partial<
+      Pick<
+        StudentProfile,
+        'name' | 'area' | 'targetConcurso' | 'board' | 'level' | 'selectedSubjects'
+      >
+    >
+  ) => void;
   recordExamSubmission: (result: ExamSubmissionResult, examKind?: ExamKind) => void;
   recordAbandonmentPenalty: (
     payload: Omit<AbandonmentPenaltyRecord, 'id' | 'abandonedAt' | 'penaltyPoints'>,
@@ -277,6 +285,49 @@ export function StudentSessionProvider({ children }: { children: React.ReactNode
     });
   }, []);
 
+  const updateProfileInfo = useCallback(
+    (
+      patch: Partial<
+        Pick<
+          StudentProfile,
+          'name' | 'area' | 'targetConcurso' | 'board' | 'level' | 'selectedSubjects'
+        >
+      >
+    ) => {
+      setSession((prev) => {
+        const nextArea = patch.area ?? prev.student.area;
+        const areaChanged = nextArea !== prev.student.area;
+        const updatedStudent: StudentProfile = {
+          ...prev.student,
+          ...patch,
+          name:
+            patch.name !== undefined
+              ? patch.name.trim() || prev.student.name
+              : prev.student.name,
+          area: nextArea,
+          targetConcurso:
+            patch.targetConcurso ??
+            (areaChanged
+              ? AREA_CATALOG[nextArea].targetConcursos[0]
+              : prev.student.targetConcurso),
+          board:
+            patch.board ??
+            (areaChanged
+              ? AREA_CATALOG[nextArea].recommendedBoards[0]
+              : prev.student.board),
+          selectedSubjects:
+            patch.selectedSubjects ??
+            (areaChanged ? [] : prev.student.selectedSubjects),
+        };
+        if (updatedStudent.userId) {
+          void upsertStudentProfileToCloud(updatedStudent);
+        }
+        return { ...prev, student: updatedStudent };
+      });
+    },
+    []
+  );
+
   const recordExamSubmission = useCallback(
     (result: ExamSubmissionResult, examKind?: ExamKind) => {
       const resolvedKind: ExamKind =
@@ -367,6 +418,7 @@ export function StudentSessionProvider({ children }: { children: React.ReactNode
       completeOnboarding,
       switchArea,
       updateSelectedSubjects,
+      updateProfileInfo,
       recordExamSubmission,
       recordAbandonmentPenalty,
       resetOnboardingForTest,
@@ -379,6 +431,7 @@ export function StudentSessionProvider({ children }: { children: React.ReactNode
       completeOnboarding,
       switchArea,
       updateSelectedSubjects,
+      updateProfileInfo,
       recordExamSubmission,
       recordAbandonmentPenalty,
       resetOnboardingForTest,
