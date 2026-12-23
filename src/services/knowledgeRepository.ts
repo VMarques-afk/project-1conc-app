@@ -5,10 +5,16 @@ import type {
   BoardStatisticalDna,
 } from '../engine/examApexEvaluator.ts';
 import {
+  embeddingMemoryCache,
   generateGeminiEmbedding768,
   getCloudAuthSession,
   getCloudConfig,
 } from './cloudSyncService.ts';
+import {
+  LruTtlMemoryCache,
+  type MemoryCacheStats,
+  normalizeCacheKey,
+} from './memoryCache.ts';
 
 export interface KnowledgeQueryRequest {
   blueprintId: string;
@@ -50,11 +56,20 @@ interface FewShotRpcRow {
   style_tags: string[];
 }
 
-const boardDnaCache = new Map<
-  string,
-  { expiresAt: number; dna: BoardStatisticalDna | null }
->();
-const DNA_CACHE_TTL_MS = 10 * 60 * 1000;
+const DNA_CACHE_TTL_MS = 10 * 60 * 1000; // 10 min
+const RAG_SLOT_CACHE_TTL_MS = 30 * 60 * 1000; // 30 min por (banca + matéria + tópico + keywords)
+
+const boardDnaCache = new LruTtlMemoryCache<BoardStatisticalDna | null>(
+  'board-statistical-dna',
+  30,
+  DNA_CACHE_TTL_MS
+);
+
+const slotContextCache = new LruTtlMemoryCache<KnowledgeQueryResult | null>(
+  'rag-and-fewshot-context',
+  80,
+  RAG_SLOT_CACHE_TTL_MS
+);
 
 function buildPublicHeaders(publishableKey: string): Record<string, string> {
   const headers: Record<string, string> = {
@@ -83,57 +98,54 @@ export const KnowledgeRepository = {
   ): Promise<BoardStatisticalDna | null> {
     if (!this.enabled || !boardName.trim()) return null;
 
-    const cacheKey = boardName.trim().toLowerCase();
-    const now = Date.now();
-    const cached = boardDnaCache.get(cacheKey);
-    if (cached && cached.expiresAt > now) {
-      return cached.dna;
-    }
+    const cacheKey = normalizeCacheKey(boardName);
 
-    const { projectUrl, publishableKey } = getCloudConfig();
-    if (!projectUrl || !publishableKey) return null;
+    return boardDnaCache.getOrLoad(
+      cacheKey,
+      async () => {
+        const { projectUrl, publishableKey } = getCloudConfig();
+        if (!projectUrl || !publishableKey) return null;
 
-    const controller = new AbortController();
-    const timer = globalThis.setTimeout(() => controller.abort(), 2500);
+        const controller = new AbortController();
+        const timer = globalThis.setTimeout(() => controller.abort(), 2500);
 
-    try {
-      const res = await fetch(
-        `${projectUrl}/rest/v1/board_style_profiles?board_display_name=ilike.*${encodeURIComponent(
-          boardName.split('/')[0].trim()
-        )}*&limit=1`,
-        {
-          method: 'GET',
-          headers: buildPublicHeaders(publishableKey),
-          signal: controller.signal,
+        try {
+          const res = await fetch(
+            `${projectUrl}/rest/v1/board_style_profiles?board_display_name=ilike.*${encodeURIComponent(
+              boardName.split('/')[0].trim()
+            )}*&limit=1`,
+            {
+              method: 'GET',
+              headers: buildPublicHeaders(publishableKey),
+              signal: controller.signal,
+            }
+          );
+
+          if (!res.ok) return null;
+          const rows = (await res.json()) as Array<Record<string, unknown>>;
+          if (!Array.isArray(rows) || rows.length === 0) {
+            return null;
+          }
+
+          const r = rows[0];
+          return {
+            boardSlug: String(r.board_slug || cacheKey),
+            boardDisplayName: String(r.board_display_name || boardName),
+            questionFormat: (r.question_format as QuestionFormat) || 'multiple_choice_5',
+            avgStatementWords: Number(r.avg_statement_words || 38),
+            stdStatementWords: Number(r.std_statement_words || 14),
+            classicTrapPatterns: Array.isArray(r.classic_trap_patterns)
+              ? (r.classic_trap_patterns as string[])
+              : [],
+          };
+        } catch {
+          return null;
+        } finally {
+          globalThis.clearTimeout(timer);
         }
-      );
-
-      if (!res.ok) return null;
-      const rows = (await res.json()) as Array<Record<string, unknown>>;
-      if (!Array.isArray(rows) || rows.length === 0) {
-        boardDnaCache.set(cacheKey, { expiresAt: now + DNA_CACHE_TTL_MS, dna: null });
-        return null;
-      }
-
-      const r = rows[0];
-      const dna: BoardStatisticalDna = {
-        boardSlug: String(r.board_slug || cacheKey),
-        boardDisplayName: String(r.board_display_name || boardName),
-        questionFormat: (r.question_format as QuestionFormat) || 'multiple_choice_5',
-        avgStatementWords: Number(r.avg_statement_words || 38),
-        stdStatementWords: Number(r.std_statement_words || 14),
-        classicTrapPatterns: Array.isArray(r.classic_trap_patterns)
-          ? (r.classic_trap_patterns as string[])
-          : [],
-      };
-
-      boardDnaCache.set(cacheKey, { expiresAt: now + DNA_CACHE_TTL_MS, dna });
-      return dna;
-    } catch {
-      return null;
-    } finally {
-      globalThis.clearTimeout(timer);
-    }
+      },
+      { shouldCache: (dna) => dna !== null }
+    );
   },
 
   async fetchContextForSlot(
@@ -144,84 +156,114 @@ export const KnowledgeRepository = {
     const { projectUrl, publishableKey } = getCloudConfig();
     if (!projectUrl || !publishableKey) return null;
 
-    const searchTerms = [
-      query.topic,
-      ...(query.keywords || []).slice(0, 3),
-    ].join(' ');
+    const sortedKw = (query.keywords || []).slice(0, 3).map(normalizeCacheKey).sort();
+    const cacheKey = normalizeCacheKey(
+      `${query.board.split('/')[0]}::${query.subjectName}::${query.topic}::${sortedKw.join('|')}`
+    );
 
-    const queryEmbedding = query.geminiApiKey
-      ? await generateGeminiEmbedding768(query.geminiApiKey, searchTerms)
-      : null;
+    return slotContextCache.getOrLoad(
+      cacheKey,
+      async () => {
+        const searchTerms = [
+          query.topic,
+          ...(query.keywords || []).slice(0, 3),
+        ].join(' ');
 
-    const controller = new AbortController();
-    const timeoutId = globalThis.setTimeout(() => controller.abort(), 3500);
-    const headers = buildPublicHeaders(publishableKey);
+        const queryEmbedding = query.geminiApiKey
+          ? await generateGeminiEmbedding768(query.geminiApiKey, searchTerms)
+          : null;
 
-    try {
-      const [ragRes, fewShotRes] = await Promise.all([
-        fetch(`${projectUrl}/rest/v1/rpc/search_knowledge_hybrid`, {
-          method: 'POST',
-          headers,
-          signal: controller.signal,
-          body: JSON.stringify({
-            p_subject_name: query.subjectName,
-            p_topic: query.topic,
-            p_query_text: searchTerms,
-            p_query_embedding: queryEmbedding,
-            p_match_count: 3,
-          }),
-        }).catch(() => null),
-        fetch(`${projectUrl}/rest/v1/rpc/fetch_real_exam_few_shot`, {
-          method: 'POST',
-          headers,
-          signal: controller.signal,
-          body: JSON.stringify({
-            p_board: query.board.split('/')[0].trim(),
-            p_subject_name: query.subjectName,
-            p_topic: query.topic,
-            p_limit: 2,
-          }),
-        }).catch(() => null),
-      ]);
+        const controller = new AbortController();
+        const timeoutId = globalThis.setTimeout(() => controller.abort(), 3500);
+        const headers = buildPublicHeaders(publishableKey);
 
-      const ragRows =
-        ragRes && ragRes.ok ? ((await ragRes.json()) as HybridRpcRow[]) : [];
-      const fewShotRows =
-        fewShotRes && fewShotRes.ok
-          ? ((await fewShotRes.json()) as FewShotRpcRow[])
-          : [];
+        try {
+          const [ragRes, fewShotRes] = await Promise.all([
+            fetch(`${projectUrl}/rest/v1/rpc/search_knowledge_hybrid`, {
+              method: 'POST',
+              headers,
+              signal: controller.signal,
+              body: JSON.stringify({
+                p_subject_name: query.subjectName,
+                p_topic: query.topic,
+                p_query_text: searchTerms,
+                p_query_embedding: queryEmbedding,
+                p_match_count: 3,
+              }),
+            }).catch(() => null),
+            fetch(`${projectUrl}/rest/v1/rpc/fetch_real_exam_few_shot`, {
+              method: 'POST',
+              headers,
+              signal: controller.signal,
+              body: JSON.stringify({
+                p_board: query.board.split('/')[0].trim(),
+                p_subject_name: query.subjectName,
+                p_topic: query.topic,
+                p_limit: 2,
+              }),
+            }).catch(() => null),
+          ]);
 
-      const excerpts = Array.isArray(ragRows)
-        ? ragRows.map((r) => `[${r.source_reference}] ${r.content_excerpt}`)
-        : [];
+          const ragRows =
+            ragRes && ragRes.ok ? ((await ragRes.json()) as HybridRpcRow[]) : [];
+          const fewShotRows =
+            fewShotRes && fewShotRes.ok
+              ? ((await fewShotRes.json()) as FewShotRpcRow[])
+              : [];
 
-      const realExamExamples: PastExamFewShotExample[] = Array.isArray(fewShotRows)
-        ? fewShotRows.map((f) => ({
-            examYear: Number(f.exam_year),
-            organ: String(f.organ),
-            statement: String(f.statement),
-            correctOptionIds: Array.isArray(f.correct_option_ids)
-              ? f.correct_option_ids
-              : [],
-            wordCount: Number(f.word_count || 30),
-            styleTags: Array.isArray(f.style_tags) ? f.style_tags : [],
-          }))
-        : [];
+          const excerpts = Array.isArray(ragRows)
+            ? ragRows.map((r) => `[${r.source_reference}] ${r.content_excerpt}`)
+            : [];
 
-      if (excerpts.length === 0 && realExamExamples.length === 0) {
-        return null;
-      }
+          const realExamExamples: PastExamFewShotExample[] = Array.isArray(fewShotRows)
+            ? fewShotRows.map((f) => ({
+                examYear: Number(f.exam_year),
+                organ: String(f.organ),
+                statement: String(f.statement),
+                correctOptionIds: Array.isArray(f.correct_option_ids)
+                  ? f.correct_option_ids
+                  : [],
+                wordCount: Number(f.word_count || 30),
+                styleTags: Array.isArray(f.style_tags) ? f.style_tags : [],
+              }))
+            : [];
 
-      return {
-        excerpts,
-        realExamExamples,
-        sourceTag: 'supabase-sections-2-and-3',
-      };
-    } catch {
-      return null;
-    } finally {
-      globalThis.clearTimeout(timeoutId);
-    }
+          if (excerpts.length === 0 && realExamExamples.length === 0) {
+            return null;
+          }
+
+          return {
+            excerpts,
+            realExamExamples,
+            sourceTag: 'supabase-sections-2-and-3',
+          };
+        } catch {
+          return null;
+        } finally {
+          globalThis.clearTimeout(timeoutId);
+        }
+      },
+      { shouldCache: (result) => result !== null }
+    );
+  },
+
+  /**
+   * Retorna métricas em tempo real dos caches em RAM (hits, misses, deduped, evictions)
+   */
+  getCacheStats(): MemoryCacheStats[] {
+    return [
+      slotContextCache.getStats(),
+      boardDnaCache.getStats(),
+      embeddingMemoryCache.getStats(),
+    ];
+  },
+
+  /**
+   * Invalida o cache RAG em memória (útil logo após indexar novas leis ou receber alerta legislativo).
+   */
+  clearMemoryCaches(): void {
+    slotContextCache.clear();
+    boardDnaCache.clear();
   },
 
   /**

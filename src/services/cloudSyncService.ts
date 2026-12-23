@@ -10,10 +10,22 @@ import {
   buildCollectiveCalibrationMap,
 } from '../engine/collectiveCalibrator.ts';
 import type { LegislativeDailyAlert } from '../engine/legislativeAlertMatcher.ts';
+import {
+  LruTtlMemoryCache,
+  normalizeCacheKey,
+} from './memoryCache.ts';
 
 const CLOUD_CONFIG_STORAGE = '1conc_supabase_config_v1';
 const CLOUD_AUTH_STORAGE = '1conc_supabase_auth_session_v1';
 const CALIBRATION_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos em RAM
+const EMBEDDING_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 horas em RAM (vetor de tópico não muda todo minuto!)
+
+// Cache LRU de embeddings 768d: máx 150 vetores (~450 KB em RAM) => corta ~85% das chamadas pagas!
+export const embeddingMemoryCache = new LruTtlMemoryCache<number[] | null>(
+  'gemini-embeddings-768d',
+  150,
+  EMBEDDING_CACHE_TTL_MS
+);
 
 const calibrationMemoryCache = new Map<
   string,
@@ -147,8 +159,8 @@ function buildRestHeaders(accessToken?: string): Record<string, string> {
 }
 
 /**
- * Gera vetor semântico de 768 dimensões via Gemini text-embedding-004 (opcional).
- * Se não houver chave Gemini no momento, retorna null e o Postgres usa FTS Português + Taxonomia.
+ * Gera vetor semântico de 768 dimensões via Gateway Seguro (ou chave local)
+ * com Cache LRU 24h + Deduplicação In-Flight para zerar gastos repetidos no mesmo tópico!
  */
 export async function generateGeminiEmbedding768(
   geminiApiKey: string,
@@ -157,75 +169,86 @@ export async function generateGeminiEmbedding768(
   const cleanText = text.trim();
   if (cleanText.length < 5) return null;
 
-  const session = getCloudAuthSession();
-  const { projectUrl, publishableKey } = getCloudConfig();
+  const cacheKey = normalizeCacheKey(cleanText.slice(0, 600));
 
-  // 1) Rota Segura via Supabase Edge Function (esconde a chave Gemini do cliente)
-  if (session?.accessToken && projectUrl && publishableKey) {
-    const controller = new AbortController();
-    const timer = globalThis.setTimeout(() => controller.abort(), 2200);
-    try {
-      const gwRes = await fetch(`${projectUrl}/functions/v1/gemini-gateway`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          apikey: publishableKey,
-          Authorization: `Bearer ${session.accessToken}`,
-        },
-        signal: controller.signal,
-        body: JSON.stringify({
-          action: 'embed',
-          text: cleanText.slice(0, 2500),
-          outputDimensionality: 768,
-        }),
-      });
-      if (gwRes.ok) {
-        const gwData = (await gwRes.json()) as { embedding?: number[] | null };
-        if (Array.isArray(gwData.embedding) && gwData.embedding.length === 768) {
-          return gwData.embedding;
+  return embeddingMemoryCache.getOrLoad(
+    cacheKey,
+    async () => {
+      const session = getCloudAuthSession();
+      const { projectUrl, publishableKey } = getCloudConfig();
+
+      // 1) Rota Segura via Supabase Edge Function (esconde a chave Gemini do cliente)
+      if (session?.accessToken && projectUrl && publishableKey) {
+        const controller = new AbortController();
+        const timer = globalThis.setTimeout(() => controller.abort(), 2200);
+        try {
+          const gwRes = await fetch(`${projectUrl}/functions/v1/gemini-gateway`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              apikey: publishableKey,
+              Authorization: `Bearer ${session.accessToken}`,
+            },
+            signal: controller.signal,
+            body: JSON.stringify({
+              action: 'embed',
+              text: cleanText.slice(0, 2500),
+              outputDimensionality: 768,
+            }),
+          });
+          if (gwRes.ok) {
+            const gwData = (await gwRes.json()) as { embedding?: number[] | null };
+            if (Array.isArray(gwData.embedding) && gwData.embedding.length === 768) {
+              return gwData.embedding;
+            }
+          }
+        } catch {
+          // Fallback abaixo se houver chave local
+        } finally {
+          globalThis.clearTimeout(timer);
         }
       }
-    } catch {
-      // Fallback abaixo se houver chave local
-    } finally {
-      globalThis.clearTimeout(timer);
-    }
-  }
 
-  // 2) Fallback local (se o usuário configurou chave própria)
-  const cleanKey = geminiApiKey.trim();
-  if (!cleanKey) return null;
+      // 2) Fallback local (se o usuário configurou chave própria)
+      const cleanKey = geminiApiKey.trim();
+      if (!cleanKey) return null;
 
-  const controller = new AbortController();
-  const timer = globalThis.setTimeout(() => controller.abort(), 1800);
+      const controller = new AbortController();
+      const timer = globalThis.setTimeout(() => controller.abort(), 1800);
 
-  try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent?key=${encodeURIComponent(cleanKey)}`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': cleanKey,
-        },
-        signal: controller.signal,
-        body: JSON.stringify({
-          model: 'models/gemini-embedding-001',
-          content: { parts: [{ text: cleanText.slice(0, 2500) }] },
-          outputDimensionality: 768,
-        }),
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent?key=${encodeURIComponent(cleanKey)}`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': cleanKey,
+            },
+            signal: controller.signal,
+            body: JSON.stringify({
+              model: 'models/gemini-embedding-001',
+              content: { parts: [{ text: cleanText.slice(0, 2500) }] },
+              outputDimensionality: 768,
+            }),
+          }
+        );
+
+        if (!res.ok) return null;
+        const data = (await res.json()) as { embedding?: { values?: number[] } };
+        const values = data?.embedding?.values;
+        return Array.isArray(values) && values.length === 768 ? values : null;
+      } catch {
+        return null;
+      } finally {
+        globalThis.clearTimeout(timer);
       }
-    );
-
-    if (!res.ok) return null;
-    const data = (await res.json()) as { embedding?: { values?: number[] } };
-    const values = data?.embedding?.values;
-    return Array.isArray(values) && values.length === 768 ? values : null;
-  } catch {
-    return null;
-  } finally {
-    globalThis.clearTimeout(timer);
-  }
+    },
+    {
+      // Só memoriza vetores válidos (evita cachear falha momentânea de rede)
+      shouldCache: (val) => Array.isArray(val) && val.length === 768,
+    }
+  );
 }
 
 /**

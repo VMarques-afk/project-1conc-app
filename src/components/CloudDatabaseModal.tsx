@@ -23,6 +23,7 @@ import {
   signOutCloudSession,
   syncProgressBidirectional,
 } from '../services/cloudSyncService.ts';
+import { KnowledgeRepository } from '../services/knowledgeRepository.ts';
 
 export interface CloudDatabaseModalProps {
   blueprint: ExamBlueprint;
@@ -101,6 +102,7 @@ export const CloudDatabaseModal: React.FC<CloudDatabaseModalProps> = ({
 
     try {
       const res = await ingestKnowledgeChunksToDatabase(previewChunks, geminiApiKey);
+      KnowledgeRepository.clearMemoryCaches();
       setRawLawText(''); // Descarta imediatamente da memória do navegador!
       setSourceTitle('');
       const updatedTotal = await fetchKnowledgeChunksCount();

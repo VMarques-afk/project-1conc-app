@@ -1,0 +1,206 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { Outlet, useBlocker, useNavigate } from 'react-router-dom';
+import { Clock, LogOut, ShieldCheck } from 'lucide-react';
+import { useStudentSession } from '../context/StudentSessionContext.tsx';
+import { AREA_CATALOG } from '../mocks/areas.ts';
+import { AbandonExamModal } from '../components/mvp/AbandonExamModal.tsx';
+
+export interface ActiveExamMeta {
+  examId: string;
+  examTitle: string;
+  answeredCount: number;
+  totalQuestions: number;
+  durationMinutes: number;
+  isDiagnostic: boolean;
+}
+
+interface ExamFocusContextValue {
+  syncExamMeta: (meta: ActiveExamMeta) => void;
+  allowCleanExit: () => void;
+  elapsedSeconds: number;
+}
+
+const ExamFocusContext = createContext<ExamFocusContextValue | null>(null);
+
+export function useExamFocus(): ExamFocusContextValue {
+  const ctx = useContext(ExamFocusContext);
+  if (!ctx) {
+    throw new Error('useExamFocus deve ser usado dentro de ExamFocusLayout');
+  }
+  return ctx;
+}
+
+/**
+ * LAYOUT 3 — ExamFocusLayout (Modo Prova Blindado)
+ * - ZERO Top Navbar e ZERO Chat Flutuante.
+ * - Intercepta tentativas de saída (botão "Abandonar", botão Voltar ou navegação interna)
+ *   e dispara o Modal Severo de Penalidade.
+ */
+export function ExamFocusLayout() {
+  const { student, recordAbandonmentPenalty } = useStudentSession();
+  const navigate = useNavigate();
+
+  const [examMeta, setExamMeta] = useState<ActiveExamMeta>({
+    examId: 'prova',
+    examTitle: 'Ambiente de Prova Blindado',
+    answeredCount: 0,
+    totalQuestions: 0,
+    durationMinutes: 30,
+    isDiagnostic: false,
+  });
+
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [manualAbandonModalOpen, setManualAbandonModalOpen] = useState(false);
+
+  // Ref para permitir saída limpa imediatamente ao finalizar a prova sem acionar o blocker
+  const cleanExitRef = useRef(false);
+
+  // Cronômetro discreto da prova
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Proteção ao tentar fechar/atualizar a aba do navegador
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (cleanExitRef.current) return;
+      event.preventDefault();
+      event.returnValue =
+        'Abandonar a prova antes de finalizar registrará uma penalidade no seu histórico.';
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, []);
+
+  // Bloqueio nativo do React Router para navegação interna / botão Voltar
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    if (cleanExitRef.current) return false;
+    return currentLocation.pathname !== nextLocation.pathname;
+  });
+
+  const syncExamMeta = useCallback((meta: ActiveExamMeta) => {
+    setExamMeta(meta);
+  }, []);
+
+  const allowCleanExit = useCallback(() => {
+    cleanExitRef.current = true;
+  }, []);
+
+  const isModalOpen = manualAbandonModalOpen || blocker.state === 'blocked';
+
+  const handleStayInExam = () => {
+    setManualAbandonModalOpen(false);
+    if (blocker.state === 'blocked') {
+      blocker.reset();
+    }
+  };
+
+  const handleConfirmAbandon = () => {
+    recordAbandonmentPenalty({
+      examId: examMeta.examId,
+      examTitle: examMeta.examTitle,
+      area: student.area,
+      answeredCount: examMeta.answeredCount,
+      totalQuestions: examMeta.totalQuestions,
+      reason: 'Desistência voluntária antes da conclusão da prova blindada.',
+    });
+
+    cleanExitRef.current = true;
+    setManualAbandonModalOpen(false);
+
+    if (blocker.state === 'blocked') {
+      blocker.proceed();
+    } else {
+      navigate(student.diagnosticCompleted ? '/evolucao?penalidade=registrada' : '/onboarding', {
+        replace: true,
+      });
+    }
+  };
+
+  const formatClock = (totalSec: number) => {
+    const mm = String(Math.floor(totalSec / 60)).padStart(2, '0');
+    const ss = String(totalSec % 60).padStart(2, '0');
+    return `${mm}:${ss}`;
+  };
+
+  const areaMeta = AREA_CATALOG[student.area];
+
+  const contextValue = useMemo(
+    () => ({ syncExamMeta, allowCleanExit, elapsedSeconds }),
+    [syncExamMeta, allowCleanExit, elapsedSeconds]
+  );
+
+  return (
+    <ExamFocusContext.Provider value={contextValue}>
+      <div className="min-h-screen bg-[var(--surface-bg)] text-[var(--ink-primary)]">
+        {/* Barra minimalista blindada (SEM menus de navegação, SEM chat) */}
+        <header className="sticky top-0 z-20 border-b border-[var(--border-subtle)] bg-[var(--surface-card)]/95 backdrop-blur-md">
+          <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-4 px-4 sm:px-6">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
+                <ShieldCheck className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-[var(--ink-primary)]">
+                  {examMeta.examTitle}
+                </p>
+                <p className="text-[11px] text-[var(--ink-muted)]">
+                  Modo Prova Blindado • {areaMeta.shortName} • Sem correção em tempo real
+                </p>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-3">
+              <div className="hidden items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] sm:flex">
+                <span>
+                  {examMeta.answeredCount}/{examMeta.totalQuestions} respondidas
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-2.5 py-1.5 font-mono text-xs font-semibold text-[var(--ink-primary)]">
+                <Clock className="h-3.5 w-3.5 text-[var(--accent)]" />
+                {formatClock(elapsedSeconds)}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setManualAbandonModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50/70 px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-600 hover:text-white"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Abandonar
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Área isolada de resolução */}
+        <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+          <Outlet />
+        </main>
+
+        {/* Modal Punitivo de Abandono */}
+        <AbandonExamModal
+          isOpen={isModalOpen}
+          examTitle={examMeta.examTitle}
+          answeredCount={examMeta.answeredCount}
+          totalQuestions={examMeta.totalQuestions}
+          onCancel={handleStayInExam}
+          onConfirmAbandon={handleConfirmAbandon}
+        />
+      </div>
+    </ExamFocusContext.Provider>
+  );
+}

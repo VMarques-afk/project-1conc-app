@@ -273,6 +273,7 @@ const priorityOmega =
       'scripts/weeklyAutonomousScout.ts',
       'scripts/dailyLegislativePulse.ts',
       'src/services/geminiGatewayClient.ts',
+      'src/services/memoryCache.ts',
       'src/services/knowledgeRepository.ts',
       'src/services/cloudSyncService.ts',
       'src/components/CloudDatabaseModal.tsx',
