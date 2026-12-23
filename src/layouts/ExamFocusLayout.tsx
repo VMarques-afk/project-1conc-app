@@ -22,6 +22,7 @@ export interface ActiveExamMeta {
   durationMinutes: number;
   isDiagnostic: boolean;
   examKind?: ExamKind;
+  isReady?: boolean;
 }
 
 interface ExamFocusContextValue {
@@ -65,13 +66,14 @@ export function ExamFocusLayout() {
   // Ref para permitir saída limpa imediatamente ao finalizar a prova sem acionar o blocker
   const cleanExitRef = useRef(false);
 
-  // Cronômetro discreto da prova
+  // Cronômetro discreto da prova (só inicia quando as questões estiverem prontas na tela)
   useEffect(() => {
+    if (!examMeta.isReady) return;
     const timer = window.setInterval(() => {
       setElapsedSeconds((prev) => prev + 1);
     }, 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [examMeta.isReady]);
 
   // Proteção ao tentar fechar/atualizar a aba do navegador
   useEffect(() => {

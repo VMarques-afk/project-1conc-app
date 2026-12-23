@@ -126,7 +126,7 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
   const totalQuestions = exam?.questions.length ?? examSpec.questionCount;
   const currentQuestion = exam?.questions[currentIndex];
 
-  // Mantém a barra de foco sincronizada
+  // Mantém a barra de foco sincronizada (cronômetro só dispara quando as questões aparecerem)
   useEffect(() => {
     syncExamMeta({
       examId: examSpec.id,
@@ -136,13 +136,17 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
       durationMinutes: examSpec.durationMinutes,
       isDiagnostic: examSpec.examKind === 'diagnostico',
       examKind: examSpec.examKind,
+      isReady: Boolean(!loading && exam && currentQuestion),
     });
   }, [
     answeredCount,
+    currentQuestion,
+    exam,
     examSpec.durationMinutes,
     examSpec.examKind,
     examSpec.id,
     examSpec.title,
+    loading,
     syncExamMeta,
     totalQuestions,
   ]);

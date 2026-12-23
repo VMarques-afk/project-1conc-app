@@ -372,8 +372,35 @@ export async function fetchKnowledgeChunksCount(): Promise<number | null> {
   }
 }
 
+export class EmailConfirmationRequiredError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'EmailConfirmationRequiredError';
+  }
+}
+
+function translateAuthError(rawMsg: string): string {
+  const lower = rawMsg.toLowerCase();
+  if (lower.includes('invalid login credentials')) {
+    return 'E-mail ou senha incorretos.';
+  }
+  if (lower.includes('email not confirmed')) {
+    return 'Confirme seu e-mail pelo link enviado antes de entrar.';
+  }
+  if (lower.includes('already registered') || lower.includes('user already exists')) {
+    return 'Este e-mail já possui conta. Use a aba "Entrar".';
+  }
+  if (lower.includes('password should be at least')) {
+    return 'A senha precisa ter pelo menos 6 caracteres.';
+  }
+  if (lower.includes('rate limit') || lower.includes('too many requests')) {
+    return 'Muitas tentativas em sequência. Aguarde alguns instantes e tente de novo.';
+  }
+  return rawMsg;
+}
+
 /**
- * Login ou Cadastro rápido via Supabase Auth REST (para isolar a telemetria do candidato via RLS).
+ * Login ou Cadastro via Supabase Auth REST (com redirect_to correto e mensagens em PT-BR).
  */
 export async function authenticateCloudCandidate(
   email: string,
@@ -381,9 +408,16 @@ export async function authenticateCloudCandidate(
   mode: 'signin' | 'signup'
 ): Promise<CloudAuthSession> {
   const { projectUrl, publishableKey } = getCloudConfig();
+  const redirectOrigin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? `${window.location.origin}/login`
+      : '';
+
   const endpoint =
     mode === 'signup'
-      ? `${projectUrl}/auth/v1/signup`
+      ? `${projectUrl}/auth/v1/signup${
+          redirectOrigin ? `?redirect_to=${encodeURIComponent(redirectOrigin)}` : ''
+        }`
       : `${projectUrl}/auth/v1/token?grant_type=password`;
 
   const res = await fetch(endpoint, {
@@ -397,25 +431,39 @@ export async function authenticateCloudCandidate(
 
   const data = (await res.json().catch(() => ({}))) as {
     access_token?: string;
+    id?: string;
+    email?: string;
     user?: { id?: string; email?: string };
     msg?: string;
     error_description?: string;
     message?: string;
   };
 
-  if (!res.ok || !data.access_token || !data.user?.id) {
-    throw new Error(
+  if (!res.ok) {
+    const rawError =
       data.error_description ||
-        data.msg ||
-        data.message ||
-        'Verifique e-mail/senha (ou confirme o e-mail caso exigido pelo Auth).'
+      data.msg ||
+      data.message ||
+      'Não foi possível autenticar agora.';
+    throw new Error(translateAuthError(rawError));
+  }
+
+  // Quando a confirmação de e-mail está ativada no Supabase, /signup retorna 200 sem access_token
+  if (mode === 'signup' && !data.access_token && (data.user?.id || data.id)) {
+    throw new EmailConfirmationRequiredError(
+      'Conta criada! Enviamos um link de confirmação para o seu e-mail. Confirme e volte aqui para entrar.'
     );
+  }
+
+  const userId = data.user?.id || data.id;
+  if (!data.access_token || !userId) {
+    throw new Error('E-mail ou senha incorretos.');
   }
 
   const session: CloudAuthSession = {
     accessToken: data.access_token,
-    userId: data.user.id,
-    email: data.user.email || email.trim(),
+    userId,
+    email: data.user?.email || data.email || email.trim(),
   };
 
   if (typeof window !== 'undefined' && window.localStorage) {

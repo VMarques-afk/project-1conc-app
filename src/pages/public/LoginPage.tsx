@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, ArrowRight, Compass, Lock, Mail, Sparkles } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Compass, Lock, Mail, Sparkles } from 'lucide-react';
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
-import { authenticateCloudCandidate } from '../../services/cloudSyncService.ts';
+import {
+  authenticateCloudCandidate,
+  EmailConfirmationRequiredError,
+} from '../../services/cloudSyncService.ts';
 import { MOTIVATIONAL_QUOTES } from '../../mocks/motivationalQuotes.ts';
 
 /**
@@ -16,6 +19,7 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [quoteIndex, setQuoteIndex] = useState(0);
 
@@ -31,6 +35,7 @@ export function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    setInfoMsg('');
     setIsLoading(true);
     try {
       const cloudSession = await authenticateCloudCandidate(email, password, authMode);
@@ -40,7 +45,12 @@ export function LoginPage() {
       });
       navigate(redirectTo, { replace: true });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Falha na autenticação.');
+      if (err instanceof EmailConfirmationRequiredError) {
+        setInfoMsg(err.message);
+        setAuthMode('signin');
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : 'Não foi possível entrar agora.');
+      }
     } finally {
       setIsLoading(false);
     }
@@ -87,6 +97,7 @@ export function LoginPage() {
                 onClick={() => {
                   setAuthMode('signin');
                   setErrorMsg('');
+                  setInfoMsg('');
                 }}
                 className={`flex-1 rounded-lg py-2 transition ${
                   authMode === 'signin'
@@ -101,6 +112,7 @@ export function LoginPage() {
                 onClick={() => {
                   setAuthMode('signup');
                   setErrorMsg('');
+                  setInfoMsg('');
                 }}
                 className={`flex-1 rounded-lg py-2 transition ${
                   authMode === 'signup'
@@ -111,6 +123,13 @@ export function LoginPage() {
                 Criar conta
               </button>
             </div>
+
+            {infoMsg && (
+              <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{infoMsg}</span>
+              </div>
+            )}
 
             {errorMsg && (
               <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
