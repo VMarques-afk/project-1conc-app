@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
 import { AREA_CATALOG } from '../../mocks/areas.ts';
-import { getExamsForArea } from '../../mocks/exams.ts';
+import { getExamSlotsForArea } from '../../config/examSlots.ts';
 import { SubjectInterestSelector } from '../../components/mvp/SubjectInterestSelector.tsx';
 
 /**
@@ -23,32 +23,13 @@ import { SubjectInterestSelector } from '../../components/mvp/SubjectInterestSel
 export function ExamsListPage() {
   const { student, updateSelectedSubjects } = useStudentSession();
   const areaMeta = AREA_CATALOG[student.area];
-  const exams = getExamsForArea(student.area);
+  const slots = getExamSlotsForArea(student.area, student.board);
 
-  const testExams = exams.filter(
-    (e) => e.isDiagnostic || e.category === 'revisao' || e.examKind === 'orientativa'
+  const testExams = slots.filter(
+    (e) => e.examKind === 'diagnostico' || e.examKind === 'orientativa'
   );
-  const officialExams = exams.filter(
-    (e) => !e.isDiagnostic && e.category !== 'revisao' && e.examKind !== 'orientativa'
-  );
-
-  // Provas Não Oficiais dedicadas para treino livre (peso 1×)
-  const unofficialExams = [
-    {
-      id: `nao-oficial-rapida-${student.area}`,
-      title: `Treino Livre — ${areaMeta.shortName}`,
-      subtitle: 'Bloco prático da sua área para ganhar ritmo sem pressão.',
-      durationMinutes: 30,
-      questionCount: 15,
-    },
-    {
-      id: `nao-oficial-mista-${student.area}`,
-      title: `Bateria Mista — ${student.board}`,
-      subtitle: 'Mistura de conteúdos essenciais e específicos no estilo da banca.',
-      durationMinutes: 45,
-      questionCount: 20,
-    },
-  ];
+  const unofficialExams = slots.filter((e) => e.examKind === 'nao_oficial');
+  const officialExams = slots.filter((e) => e.examKind === 'avaliativa_real');
 
   return (
     <div className="animate-fade-slide space-y-8">

@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useStudentSession } from '../context/StudentSessionContext.tsx';
 import { AREA_CATALOG } from '../mocks/areas.ts';
-import { getExamsForArea } from '../mocks/exams.ts';
+import { getExamSlotsForArea } from '../config/examSlots.ts';
 import { TutorChatWidget } from '../components/mvp/TutorChatWidget.tsx';
 
 interface NavSubItem {
@@ -58,8 +58,9 @@ export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const areaMeta = AREA_CATALOG[student.area];
-  const areaExams = getExamsForArea(student.area);
-  const primarySimulado = areaExams.find((e) => !e.isDiagnostic) ?? areaExams[0];
+  const areaExams = getExamSlotsForArea(student.area, student.board);
+  const primarySimulado =
+    areaExams.find((e) => e.examKind === 'avaliativa_real') ?? areaExams[0];
 
   const navMenus: NavMenuConfig[] = [
     {

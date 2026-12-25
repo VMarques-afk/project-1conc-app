@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
 import { AREA_CATALOG } from '../../mocks/areas.ts';
-import { getExamsForArea } from '../../mocks/exams.ts';
+import { getExamSlotsForArea } from '../../config/examSlots.ts';
 
 interface RealSubjectMetric {
   subject: string;
@@ -28,8 +28,9 @@ export function EvolutionDashboardPage() {
   const { student } = useStudentSession();
   const [searchParams] = useSearchParams();
   const areaMeta = AREA_CATALOG[student.area];
-  const areaExams = getExamsForArea(student.area);
-  const nextExam = areaExams.find((e) => !e.isDiagnostic) ?? areaExams[0];
+  const areaExams = getExamSlotsForArea(student.area, student.board);
+  const nextExam =
+    areaExams.find((e) => e.examKind === 'avaliativa_real') ?? areaExams[0];
 
   const submittedResults = useMemo(
     () => Object.values(student.examResults).filter((r) => r.area === student.area),

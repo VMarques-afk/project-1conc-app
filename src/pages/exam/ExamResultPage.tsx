@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
 import { AREA_CATALOG } from '../../mocks/areas.ts';
-import { getExamById } from '../../mocks/exams.ts';
+import { getExamSlotById } from '../../config/examSlots.ts';
 import { ErrorDiagnosisBox } from '../../components/mvp/ErrorDiagnosisBox.tsx';
 
 /**
@@ -21,7 +21,7 @@ export function ExamResultPage() {
   const { student } = useStudentSession();
 
   const result = id ? student.examResults[id] : undefined;
-  const fallbackExam = id ? getExamById(id) : undefined;
+  const fallbackExam = id ? getExamSlotById(id, student.area, student.board) : undefined;
 
   if (!result) {
     return (
@@ -32,8 +32,8 @@ export function ExamResultPage() {
         </h1>
         <p className="mt-2 text-sm text-[var(--ink-secondary)]">
           {fallbackExam
-            ? `Finalize "${fallbackExam.title}" no Modo Prova Blindado para gerar sua nota e o Mini-Box de Diagnóstico de Erros.`
-            : 'Inicie uma prova ou o Mini-Teste Diagnóstico para visualizar o relatório completo.'}
+            ? `Finalize "${fallbackExam.title}" para gerar sua nota e o diagnóstico de erros.`
+            : 'Inicie uma prova ou o teste diagnóstico para visualizar o relatório completo.'}
         </p>
         <div className="mt-6 flex justify-center gap-3">
           <Link

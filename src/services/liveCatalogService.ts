@@ -65,7 +65,7 @@ interface RawAlertRow {
 function tracksForArea(area: StudyArea): string[] {
   switch (area) {
     case 'direito':
-      return ['tribunais_juridico'];
+      return ['tribunais_juridico', 'administrativo_previdenciario'];
     case 'policial':
       return ['policial'];
     case 'ti':

@@ -10,14 +10,14 @@ import {
   Lock,
   RefreshCw,
 } from 'lucide-react';
-import type { ExamKind, MockExam, WrongQuestionDiagnosis } from '../../types/mvp.ts';
+import type { MockExam, WrongQuestionDiagnosis } from '../../types/mvp.ts';
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
 import { useExamFocus } from '../../layouts/ExamFocusLayout.tsx';
 import {
-  getDiagnosticExamForArea,
-  getExamById,
-  getExamsForArea,
-} from '../../mocks/exams.ts';
+  getDiagnosticSlotForArea,
+  getExamSlotById,
+  getExamSlotsForArea,
+} from '../../config/examSlots.ts';
 import {
   clearCachedLiveExam,
   generateBackgroundExamBatch,
@@ -39,51 +39,19 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
   const { student, recordExamSubmission } = useStudentSession();
   const { syncExamMeta, allowCleanExit, elapsedSeconds } = useExamFocus();
 
-  // Metadados base (identifica ID, título, duração e categoria sem usar questões estáticas)
+  // Metadados leves da prova (ZERO questões estáticas — tudo vem do Supabase + IA)
   const examSpec = useMemo(() => {
     if (mode === 'diagnostico') {
-      const diag = getDiagnosticExamForArea(student.area);
-      return {
-        id: diag.id,
-        title: diag.title,
-        durationMinutes: 25,
-        questionCount: 10,
-        examKind: 'diagnostico' as ExamKind,
-      };
+      return getDiagnosticSlotForArea(student.area, student.board);
     }
 
-    if (id && id.startsWith('nao-oficial-')) {
-      const isMista = id.includes('mista');
-      return {
-        id,
-        title: isMista
-          ? `Bateria Mista — ${student.board}`
-          : `Treino Livre — ${student.area.toUpperCase()}`,
-        durationMinutes: isMista ? 45 : 30,
-        questionCount: isMista ? 20 : 15,
-        examKind: 'nao_oficial' as ExamKind,
-      };
-    }
-
-    const found = id ? getExamById(id) : undefined;
-    const areaExams = getExamsForArea(student.area);
-    const chosen = found ?? areaExams.find((item) => !item.isDiagnostic) ?? areaExams[0];
-
-    const examKind: ExamKind = chosen.examKind
-      ? chosen.examKind
-      : chosen.isDiagnostic
-        ? 'diagnostico'
-        : chosen.category === 'revisao'
-          ? 'orientativa'
-          : 'avaliativa_real';
-
-    return {
-      id: chosen.id,
-      title: chosen.title,
-      durationMinutes: examKind === 'avaliativa_real' ? 60 : 30,
-      questionCount: examKind === 'avaliativa_real' ? 30 : 15,
-      examKind,
-    };
+    const found = id ? getExamSlotById(id, student.area, student.board) : undefined;
+    const slots = getExamSlotsForArea(student.area, student.board);
+    return (
+      found ??
+      slots.find((item) => item.examKind === 'avaliativa_real') ??
+      slots[0]
+    );
   }, [id, mode, student.area, student.board]);
 
   const [exam, setExam] = useState<MockExam | null>(null);
