@@ -6,6 +6,10 @@ import type {
 } from '../types/mvp.ts';
 import { AREA_CATALOG } from '../mocks/areas.ts';
 import { invokeGeminiSecure } from './geminiGatewayClient.ts';
+import {
+  buildInstantExamFromBrain,
+  saveGeneratedQuestionsToBank,
+} from './instantQuestionBank.ts';
 
 const EXAM_MODELS = [
   'gemini-3.8-flash',
@@ -154,6 +158,29 @@ export async function generateLiveAdaptiveExam(params: {
     if (cached && cached.questions.length > 0) {
       return cached;
     }
+
+    // Abertura INSTANTÂNEA a partir do cérebro no Supabase (sem esperar a API da Gemini!)
+    const instant = await buildInstantExamFromBrain({
+      student,
+      examId,
+      examKind,
+      examTitle,
+      questionCount,
+      durationMinutes,
+    });
+    if (instant) {
+      try {
+        if (typeof window !== 'undefined' && window.sessionStorage) {
+          window.sessionStorage.setItem(
+            cacheKeyForExam(student.userId, examId),
+            JSON.stringify(instant)
+          );
+        }
+      } catch {
+        // ignore
+      }
+      return instant;
+    }
   }
 
   const areaMeta = AREA_CATALOG[student.area];
@@ -249,6 +276,13 @@ export async function generateLiveAdaptiveExam(params: {
     questions: normalized,
   };
 
+  // Retroalimenta o cérebro no Supabase em segundo plano para acelerar futuras provas
+  void saveGeneratedQuestionsToBank({
+    questions: normalized,
+    area: student.area,
+    organ: student.targetConcurso,
+  });
+
   try {
     if (typeof window !== 'undefined' && window.sessionStorage) {
       window.sessionStorage.setItem(
@@ -261,4 +295,69 @@ export async function generateLiveAdaptiveExam(params: {
   }
 
   return generatedExam;
+}
+
+/**
+ * Gera um lote rápido em segundo plano para completar provas completas (15/20/30 questões)
+ * sem travar o aluno na tela de carregamento. Cada lote salvo enriquece o cérebro no Supabase!
+ */
+export async function generateBackgroundExamBatch(params: {
+  student: StudentProfile;
+  examKind: ExamKind;
+  batchSize: number;
+  existingStatements: string[];
+}): Promise<MockExamQuestion[]> {
+  const { student, examKind, batchSize, existingStatements } = params;
+  const areaMeta = AREA_CATALOG[student.area];
+  const isOfficialFinal = examKind === 'avaliativa_real';
+
+  const avoidList = existingStatements
+    .slice(-12)
+    .map((s) => `- ${s.slice(0, 70)}`)
+    .join('\n');
+
+  const prompt = [
+    `Você é elaborador sênior de provas de concurso público no Brasil.`,
+    `Gere exatamente ${batchSize} questões inéditas de múltipla escolha (A, B, C, D, E) em português.`,
+    isOfficialFinal
+      ? `PADRÃO OFICIAL: banca ${student.board}, concurso "${student.targetConcurso}" (${areaMeta.name}), rigor real de prova.`
+      : `PADRÃO ADAPTATIVO: área ${areaMeta.name}, nível ${student.level}${
+          student.selectedSubjects.length > 0
+            ? `, foco em: ${student.selectedSubjects.join(', ')}`
+            : ''
+        }.`,
+    avoidList
+      ? `NÃO repita nem parafraseie estas questões já presentes na prova:\n${avoidList}`
+      : '',
+    `Retorne SOMENTE um JSON válido:`,
+    `{"questions":[{"subject":"...","topic":"...","difficulty":"Fácil"|"Média"|"Difícil","statement":"...","options":[{"id":"A","text":"..."},{"id":"B","text":"..."},{"id":"C","text":"..."},{"id":"D","text":"..."},{"id":"E","text":"..."}],"correctOptionId":"A","errorReasonHint":"...","correctionAction":"...","recommendedMaterialTitle":"..."}]}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const response = await invokeGeminiSecure({
+    parts: [{ text: prompt }],
+    models: EXAM_MODELS,
+    temperature: isOfficialFinal ? 0.35 : 0.6,
+    responseMimeType: 'application/json',
+    timeoutMs: 35000,
+  });
+
+  const jsonText = extractJsonText(response.rawResponseData);
+  const parsed = JSON.parse(jsonText) as { questions?: RawGeneratedQuestion[] };
+
+  const normalized = (parsed.questions ?? [])
+    .map((q, idx) => normalizeQuestion(q, idx, student.board))
+    .filter((q): q is MockExamQuestion => q !== null);
+
+  if (normalized.length > 0) {
+    // Salva automaticamente no cérebro (Supabase) para baratear e acelerar próximas provas!
+    void saveGeneratedQuestionsToBank({
+      questions: normalized,
+      area: student.area,
+      organ: student.targetConcurso,
+    });
+  }
+
+  return normalized;
 }

@@ -5,6 +5,7 @@ import { useStudentSession } from '../../context/StudentSessionContext.tsx';
 import {
   authenticateCloudCandidate,
   EmailConfirmationRequiredError,
+  requestPasswordReset,
 } from '../../services/cloudSyncService.ts';
 import { MOTIVATIONAL_QUOTES } from '../../mocks/motivationalQuotes.ts';
 
@@ -15,7 +16,7 @@ export function LoginPage() {
   const { login } = useStudentSession();
   const navigate = useNavigate();
 
-  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [authMode, setAuthMode] = useState<'signin' | 'signup' | 'reset'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -38,6 +39,14 @@ export function LoginPage() {
     setInfoMsg('');
     setIsLoading(true);
     try {
+      if (authMode === 'reset') {
+        await requestPasswordReset(email);
+        setInfoMsg(
+          'Se este e-mail estiver cadastrado, enviamos um link para você criar uma nova senha.'
+        );
+        return;
+      }
+
       const cloudSession = await authenticateCloudCandidate(email, password, authMode);
       const { redirectTo } = await login({
         userId: cloudSession.userId,
@@ -159,26 +168,43 @@ export function LoginPage() {
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="login-password"
-                className="block text-xs font-semibold text-[var(--ink-primary)]"
-              >
-                Senha
-              </label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
-                <input
-                  id="login-password"
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Digite sua senha"
-                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] py-3 pl-10 pr-4 text-sm text-[var(--ink-primary)] transition focus:border-[var(--accent)] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[var(--accent-ring)]"
-                />
+            {authMode !== 'reset' && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor="login-password"
+                    className="block text-xs font-semibold text-[var(--ink-primary)]"
+                  >
+                    Senha
+                  </label>
+                  {authMode === 'signin' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('reset');
+                        setErrorMsg('');
+                        setInfoMsg('');
+                      }}
+                      className="text-xs font-medium text-[var(--accent)] hover:underline"
+                    >
+                      Esqueci minha senha
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
+                  <input
+                    id="login-password"
+                    type="password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Digite sua senha"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] py-3 pl-10 pr-4 text-sm text-[var(--ink-primary)] transition focus:border-[var(--accent)] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[var(--accent-ring)]"
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
             <button
               type="submit"
@@ -186,12 +212,28 @@ export function LoginPage() {
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-3.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[var(--accent-hover)] disabled:opacity-50"
             >
               {isLoading
-                ? 'Entrando...'
-                : authMode === 'signup'
-                  ? 'Criar conta'
-                  : 'Entrar'}
+                ? 'Aguarde...'
+                : authMode === 'reset'
+                  ? 'Enviar link de redefinição'
+                  : authMode === 'signup'
+                    ? 'Criar conta'
+                    : 'Entrar'}
               <ArrowRight className="h-4 w-4" />
             </button>
+
+            {authMode === 'reset' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('signin');
+                  setErrorMsg('');
+                  setInfoMsg('');
+                }}
+                className="w-full text-center text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+              >
+                Voltar para o login
+              </button>
+            )}
           </form>
         </div>
 

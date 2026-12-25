@@ -26,6 +26,7 @@ import {
   recordExamCompletionToCloud,
   upsertStudentProfileToCloud,
 } from '../services/studentProfileSync.ts';
+import { prefetchInstantQuestionBank } from '../services/instantQuestionBank.ts';
 
 const STORAGE_PREFIX = '1conc_mvp_session_v2_';
 
@@ -214,6 +215,7 @@ export function StudentSessionProvider({ children }: { children: React.ReactNode
 
     if (options.userId) {
       void upsertStudentProfileToCloud(mergedStudent);
+      prefetchInstantQuestionBank();
     }
 
     if (options.skipOnboardingForDemo) {
@@ -364,7 +366,7 @@ export function StudentSessionProvider({ children }: { children: React.ReactNode
       payload: Omit<AbandonmentPenaltyRecord, 'id' | 'abandonedAt' | 'penaltyPoints'>,
       examKind: ExamKind = 'avaliativa_real'
     ): AbandonmentPenaltyRecord => {
-      const penaltyPoints = examKind === 'orientativa' ? 0 : -15;
+      const penaltyPoints = examKind === 'avaliativa_real' ? -15 : 0;
       const record: AbandonmentPenaltyRecord = {
         ...payload,
         id: `pen-${Date.now()}`,

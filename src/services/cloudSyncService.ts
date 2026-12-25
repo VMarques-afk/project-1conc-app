@@ -474,6 +474,81 @@ export async function authenticateCloudCandidate(
 }
 
 /**
+ * Solicita o envio de e-mail de redefinição de senha via Supabase Auth.
+ */
+export async function requestPasswordReset(email: string): Promise<void> {
+  const cleanEmail = email.trim();
+  if (!cleanEmail) {
+    throw new Error('Informe o e-mail da sua conta.');
+  }
+
+  const { projectUrl, publishableKey } = getCloudConfig();
+  const redirectTo =
+    typeof window !== 'undefined' && window.location?.origin
+      ? `${window.location.origin}/redefinir-senha`
+      : '';
+
+  const endpoint = `${projectUrl}/auth/v1/recover${
+    redirectTo ? `?redirect_to=${encodeURIComponent(redirectTo)}` : ''
+  }`;
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: publishableKey,
+    },
+    body: JSON.stringify({ email: cleanEmail }),
+  });
+
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as {
+      msg?: string;
+      error_description?: string;
+      message?: string;
+    };
+    const raw = data.error_description || data.msg || data.message || 'Não foi possível enviar o e-mail agora.';
+    throw new Error(translateAuthError(raw));
+  }
+}
+
+/**
+ * Define uma nova senha usando o access_token recebido no link de recuperação.
+ */
+export async function updateUserPassword(
+  recoveryAccessToken: string,
+  newPassword: string
+): Promise<void> {
+  if (!recoveryAccessToken) {
+    throw new Error('Link de recuperação inválido ou expirado. Solicite um novo.');
+  }
+  if (newPassword.length < 6) {
+    throw new Error('A nova senha precisa ter pelo menos 6 caracteres.');
+  }
+
+  const { projectUrl, publishableKey } = getCloudConfig();
+  const res = await fetch(`${projectUrl}/auth/v1/user`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: publishableKey,
+      Authorization: `Bearer ${recoveryAccessToken}`,
+    },
+    body: JSON.stringify({ password: newPassword }),
+  });
+
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as {
+      msg?: string;
+      error_description?: string;
+      message?: string;
+    };
+    const raw = data.error_description || data.msg || data.message || 'Não foi possível atualizar a senha.';
+    throw new Error(translateAuthError(raw));
+  }
+}
+
+/**
  * Sincronização Bidirecional Idempotente Offline-First (Local <-> Supabase Cloud):
  * 1. Envia tentativas locais e editais customizados para o banco (sem duplicar graças ao client_sync_key).
  * 2. Baixa tentativas feitas em outros dispositivos e devolve a lista consolidada para o motor S_k.

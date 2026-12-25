@@ -20,6 +20,7 @@ import {
 } from '../../mocks/exams.ts';
 import {
   clearCachedLiveExam,
+  generateBackgroundExamBatch,
   generateLiveAdaptiveExam,
 } from '../../services/liveExamGenerator.ts';
 
@@ -45,9 +46,22 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
       return {
         id: diag.id,
         title: diag.title,
-        durationMinutes: diag.durationMinutes,
-        questionCount: 4,
+        durationMinutes: 25,
+        questionCount: 10,
         examKind: 'diagnostico' as ExamKind,
+      };
+    }
+
+    if (id && id.startsWith('nao-oficial-')) {
+      const isMista = id.includes('mista');
+      return {
+        id,
+        title: isMista
+          ? `Bateria Mista — ${student.board}`
+          : `Treino Livre — ${student.area.toUpperCase()}`,
+        durationMinutes: isMista ? 45 : 30,
+        questionCount: isMista ? 20 : 15,
+        examKind: 'nao_oficial' as ExamKind,
       };
     }
 
@@ -66,19 +80,69 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
     return {
       id: chosen.id,
       title: chosen.title,
-      durationMinutes: chosen.durationMinutes,
-      questionCount: examKind === 'avaliativa_real' ? 8 : 5,
+      durationMinutes: examKind === 'avaliativa_real' ? 60 : 30,
+      questionCount: examKind === 'avaliativa_real' ? 30 : 15,
       examKind,
     };
-  }, [id, mode, student.area]);
+  }, [id, mode, student.area, student.board]);
 
   const [exam, setExam] = useState<MockExam | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isExpandingInBg, setIsExpandingInBg] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, 'A' | 'B' | 'C' | 'D' | 'E'>>({});
   const [confirmUnansweredOpen, setConfirmUnansweredOpen] = useState(false);
+
+  // Expande automaticamente a prova em segundo plano até atingir o tamanho completo
+  // (e salva cada novo lote no Supabase para o cérebro crescer e acelerar os próximos alunos!)
+  const expandExamInBackground = useCallback(
+    async (baseExam: MockExam, targetTotal: number) => {
+      if (baseExam.questions.length >= targetTotal) return;
+      setIsExpandingInBg(true);
+      let currentQuestions = [...baseExam.questions];
+      let safetyRounds = 0;
+
+      try {
+        while (currentQuestions.length < targetTotal && safetyRounds < 3) {
+          const remaining = targetTotal - currentQuestions.length;
+          const batchSize = Math.min(8, remaining);
+          safetyRounds += 1;
+
+          const extra = await generateBackgroundExamBatch({
+            student,
+            examKind: examSpec.examKind,
+            batchSize,
+            existingStatements: currentQuestions.map((q) => q.statement),
+          });
+
+          if (extra.length === 0) break;
+
+          const dedupedExtra = extra.filter(
+            (q) =>
+              !currentQuestions.some(
+                (existing) =>
+                  existing.statement.trim().toLowerCase() === q.statement.trim().toLowerCase()
+              )
+          );
+          if (dedupedExtra.length === 0) break;
+
+          currentQuestions = [...currentQuestions, ...dedupedExtra];
+          setExam((prev) =>
+            prev && prev.id === baseExam.id
+              ? { ...prev, questions: currentQuestions }
+              : prev
+          );
+        }
+      } catch {
+        // Silencioso: aluno continua resolvendo normalmente as questões já abertas!
+      } finally {
+        setIsExpandingInBg(false);
+      }
+    },
+    [examSpec.examKind, student]
+  );
 
   const loadLiveExam = useCallback(
     async (forceNew = false) => {
@@ -97,13 +161,17 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
           forceNew,
         });
         setExam(generated);
+        setLoading(false);
+
+        if (generated.questions.length < examSpec.questionCount) {
+          void expandExamInBackground(generated, examSpec.questionCount);
+        }
       } catch (err) {
         setErrorMsg(
           err instanceof Error
             ? err.message
             : 'Não foi possível preparar sua prova agora.'
         );
-      } finally {
         setLoading(false);
       }
     },
@@ -113,6 +181,7 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
       examSpec.id,
       examSpec.questionCount,
       examSpec.title,
+      expandExamInBackground,
       student,
     ]
   );
@@ -303,10 +372,26 @@ export function ExamRunnerPage({ mode }: ExamRunnerPageProps) {
           })}
         </div>
 
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--ink-muted)]">
-          <Lock className="h-3.5 w-3.5 text-[var(--accent)]" />
-          Gabarito liberado somente ao finalizar
-        </span>
+        <div className="flex flex-wrap items-center gap-3">
+          {isExpandingInBg && (
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--accent)]">
+              <Loader2 className="h-3 w-3 animate-spin" />
+              Completando prova ({totalQuestions}/{examSpec.questionCount})...
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--ink-muted)]">
+            <Lock className="h-3.5 w-3.5 text-[var(--accent)]" />
+            Gabarito ao finalizar
+          </span>
+          <button
+            type="button"
+            onClick={() => void loadLiveExam(true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-2.5 py-1 text-[11px] font-semibold text-[var(--ink-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+          >
+            <RefreshCw className="h-3 w-3" />
+            Novas com IA
+          </button>
+        </div>
       </div>
 
       {/* Cartão da Questão Atual */}

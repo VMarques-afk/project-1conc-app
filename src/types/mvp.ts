@@ -36,7 +36,7 @@ export interface MockExamQuestion {
   recommendedMaterialTitle: string;
 }
 
-export type ExamKind = 'diagnostico' | 'orientativa' | 'avaliativa_real';
+export type ExamKind = 'diagnostico' | 'orientativa' | 'nao_oficial' | 'avaliativa_real';
 
 export interface MockExam {
   id: string;
@@ -47,6 +47,7 @@ export interface MockExam {
   durationMinutes: number;
   category: 'diagnostico' | 'simulado' | 'ineditas' | 'revisao';
   examKind?: ExamKind;
+  weightMultiplier?: number;
   isDiagnostic?: boolean;
   questions: MockExamQuestion[];
 }
