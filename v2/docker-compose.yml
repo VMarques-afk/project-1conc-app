@@ -1,0 +1,33 @@
+# Ambiente local. O login usa o projeto Supabase informado em v2/.env; o banco é local.
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - ./infra/local/init-db.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./api/priv/repo/supabase_stub.sql:/supabase_stub.sql:ro
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "one_conc"]
+      interval: 3s
+      retries: 20
+
+  api:
+    build: ./api
+    command: ["sh", "-c", "bin/one_conc eval OneConc.Release.migrate && exec bin/one_conc start"]
+    depends_on:
+      db: { condition: service_healthy }
+    ports: ["127.0.0.1:4000:4000"]
+    environment:
+      DATABASE_URL: ecto://postgres:postgres@db:5432/one_conc
+      DATABASE_SSL: disable
+      # Valor público, só para uso local. Em produção vem do AWS Parameter Store.
+      SECRET_KEY_BASE: somente-local-somente-local-somente-local-somente-local-somente-local
+      CORS_ORIGINS: http://localhost:5173
+      SUPABASE_URL: ${SUPABASE_URL:?defina em v2/.env}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+
+volumes:
+  db:

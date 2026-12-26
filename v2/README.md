@@ -1,0 +1,143 @@
+# 1Conc v2
+
+Espelho do 1Conc com um backend próprio em Elixir. O projeto atual, na raiz do repositório, não foi alterado e não depende desta pasta.
+
+```
+Navegador (React na Vercel) → API Elixir/Phoenix (AWS São Paulo) → Supabase novo (Postgres + login)
+                                          └→ Gemini
+```
+
+| Pasta | Conteúdo |
+| --- | --- |
+| `api/` | API, motor adaptativo, IA e tarefas agendadas |
+| `web/` | Interface React |
+| `infra/` | Terraform da AWS |
+
+## O que mudou em relação ao projeto atual
+
+- **Provas no servidor.** Montagem, cronômetro, nota e penalidade são da API. O gabarito só chega ao navegador depois da entrega. Recarregar a página continua a prova.
+- **Motor adaptativo em uso.** As mesmas fórmulas foram portadas para Elixir e comparadas com o motor em TypeScript em 30 cenários. O painel, o treino orientativo e o caderno de erros usam esse resultado.
+- **IA conferida.** Cada questão gerada é resolvida uma segunda vez sem ver o gabarito; se a resposta divergir, é descartada. Redação sem nota válida mostra erro em vez de nota inventada. Há limite diário de uso por aluno.
+- **Tutor com fontes.** Responde consultando o acervo e mostra o que consultou. Fica bloqueado durante provas.
+- **Leis e editais com revisão.** A tarefa automática só prepara rascunhos. Nada é publicado, e nenhuma lei é desativada, sem aprovação na página `/admin`.
+- **Banco fechado.** O navegador não acessa tabelas; só a API acessa.
+- **Sessão e erros.** O login se renova sozinho e falhas ao salvar aparecem na tela. Marcações de estudo ficam na conta, não no aparelho.
+- **Exclusão de conta completa.** Excluir o usuário apaga também o histórico de respostas.
+
+## Rodar no computador
+
+Precisa de Docker e Node 22, além de um projeto Supabase novo para o login (passo 1 abaixo).
+
+```bash
+cp .env.example .env
+```
+
+```bash
+docker compose up --build
+```
+
+Em outro terminal, dentro de `web/`, copie `.env.example` para `.env`, preencha e rode:
+
+```bash
+npm ci
+```
+
+```bash
+npm run dev
+```
+
+A interface abre em `http://localhost:5173`.
+
+### Testes
+
+O banco de testes é o mesmo contêiner. Com Elixir 1.18 instalado, em `api/`:
+
+```bash
+mix deps.get
+```
+
+```bash
+mix precommit
+```
+
+O GitHub roda os mesmos testes a cada envio que altere `v2/`.
+
+## Colocar no ar
+
+### 1. Supabase novo
+
+Crie um projeto **novo** na região São Paulo. As migrações se recusam a rodar em um banco que já tenha as tabelas do projeto atual.
+
+1. Em **Authentication → URL Configuration**, coloque o endereço do site e autorize `https://SEU-SITE/login` e `https://SEU-SITE/redefinir-senha`.
+2. Em **Authentication**, mantenha a confirmação de e-mail ligada, use senha mínima de 8 caracteres e configure um SMTP próprio.
+3. Em **Connect**, copie o endereço do **Session pooler** (porta 5432). Não use o Transaction pooler (porta 6543), que é incompatível com as tarefas agendadas.
+4. Em **Database → Settings → SSL**, baixe o certificado.
+
+Confira se o plano contratado inclui backup automático antes de receber alunos reais.
+
+### 2. AWS
+
+Você precisa de um domínio para a API (por exemplo `api.seudominio.com.br`) com certificado validado no AWS Certificate Manager, em `sa-east-1`.
+
+Grave cada segredo no Parameter Store como `SecureString`. Eles nunca passam pelo Git nem pelo Terraform.
+
+| Nome | Valor |
+| --- | --- |
+| `/one-conc/env/DATABASE_URL` | Endereço do Session pooler, com a senha |
+| `/one-conc/env/DATABASE_CA_CERT` | Conteúdo do certificado baixado |
+| `/one-conc/env/SECRET_KEY_BASE` | Resultado de `openssl rand -base64 64`, em uma linha |
+| `/one-conc/env/SUPABASE_URL` | `https://SEU-PROJETO.supabase.co` |
+| `/one-conc/env/GEMINI_API_KEY` | Chave do Gemini |
+| `/one-conc/env/CORS_ORIGINS` | Endereço do site, sem barra no final |
+| `/one-conc/env/ALERT_WEBHOOK_URL` | Opcional: recebe avisos de tarefas que falharam |
+
+Em `infra/`, copie `terraform.tfvars.example` para `terraform.tfvars`, preencha e crie a estrutura ainda sem máquinas:
+
+```bash
+terraform init
+```
+
+```bash
+terraform apply -var instance_count=0
+```
+
+Depois:
+
+1. Aponte o domínio da API (CNAME) para `api_dns_target`.
+2. No GitHub, crie a variável de Actions `AWS_DEPLOY_ROLE_ARN` com o valor de `deploy_role_arn`.
+3. Com a v2 na branch `main`, rode a ação **V2 - Publicar API na AWS**.
+4. Rode `terraform apply` de novo, agora sem o `-var`, para ligar a máquina.
+5. Confirme o e-mail de inscrição nos alarmes.
+
+As próximas versões só precisam da ação do GitHub. A máquina nova sobe antes de a antiga sair e, se falhar, a antiga continua. Por isso, uma migração nunca deve apagar algo que a versão anterior ainda usa.
+
+O arquivo `terraform.tfstate` descreve a sua estrutura: guarde-o em local seguro ou configure um backend S3.
+
+### 3. Site na Vercel
+
+Crie um **segundo** projeto apontando para o mesmo repositório, com *Root Directory* `v2/web`, e preencha as três variáveis de `web/.env.example`.
+
+### 4. Administrador e conteúdo
+
+Depois de criar sua conta no site, rode no SQL Editor do Supabase novo e entre novamente:
+
+```sql
+update auth.users
+set raw_app_meta_data = raw_app_meta_data || '{"role": "admin"}'
+where email = 'SEU-EMAIL';
+```
+
+Para copiar questões, acervo, editais e alertas do projeto atual, abra a máquina pelo Session Manager e rode o comando abaixo. Ele só lê o projeto atual e pode ser repetido.
+
+```bash
+sudo docker exec -e LEGACY_SUPABASE_URL=https://PROJETO-ATUAL.supabase.co -e LEGACY_SUPABASE_KEY=CHAVE-PUBLICAVEL api bin/one_conc eval OneConc.Release.import_legacy
+```
+
+Questões que a versão atual gerou por IA entram como pendentes e precisam de aprovação em `/admin`. Contas e resultados de alunos não são copiados.
+
+## Operação
+
+- **Logs:** CloudWatch, grupo `/one-conc/api`.
+- **Alarmes por e-mail:** nenhuma máquina saudável por 3 minutos, ou mais de 10 erros em 5 minutos.
+- **Saúde:** `/health/live` (processo) e `/health/ready` (processo e banco).
+- **Máquina com defeito:** é trocada sozinha. Com `instance_count = 1`, a API fica alguns minutos fora do ar; com `2`, continua.

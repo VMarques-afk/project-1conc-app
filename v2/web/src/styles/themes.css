@@ -1,0 +1,168 @@
+/* ==========================================================================
+   Sistema de Temas Dinâmicos — 1Conc Plataforma Adaptativa
+   Controlado via atributo `data-theme` em `document.documentElement`
+   Valores suportados: "direito" | "policial" | "ti"
+   Estética: calma, minimalista, editorial e focada em leitura prolongada.
+   ========================================================================== */
+
+:root,
+:root[data-theme='direito'] {
+  /* Superfícies neutras calmas (papel quente + branco puro) */
+  --surface-bg: #faf9f6;
+  --surface-card: #ffffff;
+  --surface-subtle: #f4f2ed;
+  --surface-elevated: #ffffff;
+
+  /* Tipografia */
+  --ink-primary: #18181b;
+  --ink-secondary: #52525b;
+  --ink-muted: #71717a;
+
+  /* Bordas */
+  --border-subtle: #e7e5e0;
+  --border-strong: #d4d1c9;
+
+  /* Paleta de destaque: Direito & Tribunais (Vinho Jurídico Sóbrio) */
+  --accent: #7c2d36;
+  --accent-hover: #65232b;
+  --accent-soft: #fdf2f4;
+  --accent-border: #f1cdd2;
+  --accent-ink: #5b1e25;
+  --accent-ring: rgba(124, 45, 54, 0.18);
+  --accent-glow: rgba(124, 45, 54, 0.08);
+}
+
+:root[data-theme='policial'] {
+  --surface-bg: #f8fafc;
+  --surface-card: #ffffff;
+  --surface-subtle: #f1f5f9;
+  --surface-elevated: #ffffff;
+
+  --ink-primary: #0f172a;
+  --ink-secondary: #475569;
+  --ink-muted: #64748b;
+
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
+
+  /* Paleta de destaque: Carreiras Policiais (Azul Tático Profundo) */
+  --accent: #1e3a5f;
+  --accent-hover: #162c49;
+  --accent-soft: #eff5fb;
+  --accent-border: #c3d7ed;
+  --accent-ink: #12243d;
+  --accent-ring: rgba(30, 58, 95, 0.18);
+  --accent-glow: rgba(30, 58, 95, 0.08);
+}
+
+:root[data-theme='ti'] {
+  --surface-bg: #f8faf9;
+  --surface-card: #ffffff;
+  --surface-subtle: #eff4f2;
+  --surface-elevated: #ffffff;
+
+  --ink-primary: #111827;
+  --ink-secondary: #4b5563;
+  --ink-muted: #6b7280;
+
+  --border-subtle: #e2e8e5;
+  --border-strong: #cbd5d1;
+
+  /* Paleta de destaque: TI & Dados (Teal Técnico Calmo) */
+  --accent: #0f766e;
+  --accent-hover: #0d5f59;
+  --accent-soft: #effcf9;
+  --accent-border: #b2e4dc;
+  --accent-ink: #115e59;
+  --accent-ring: rgba(15, 118, 110, 0.18);
+  --accent-glow: rgba(15, 118, 110, 0.08);
+}
+
+/* Transição suave ao alternar tema dinâmico */
+html {
+  background-color: var(--surface-bg);
+  color: var(--ink-primary);
+  transition: background-color 280ms ease, color 220ms ease;
+}
+
+body {
+  background-color: var(--surface-bg);
+  color: var(--ink-primary);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+/* Tipografia editorial para Jornal da Área e citações */
+.font-editorial {
+  font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
+}
+
+/* Animações sutis e fluidas */
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes quoteReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+    filter: blur(4px);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+  88% {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-8px);
+    filter: blur(3px);
+  }
+}
+
+@keyframes subtleDrift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(14px, -12px, 0) scale(1.04);
+  }
+}
+
+@keyframes dropdownEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-fade-slide {
+  animation: fadeSlideUp 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-quote-reveal {
+  animation: quoteReveal 7.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-subtle-drift {
+  animation: subtleDrift 16s ease-in-out infinite;
+}
+
+.animate-dropdown-enter {
+  animation: dropdownEnter 170ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
