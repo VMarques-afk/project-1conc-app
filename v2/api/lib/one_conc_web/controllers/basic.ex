@@ -194,6 +194,7 @@ end
 
 defmodule OneConcWeb.AdminController do
   use OneConcWeb.Controller
+  alias OneConc.Catalog.Blueprints
   alias OneConc.Content.Reviews
   alias OneConc.Exams
   alias OneConcWeb.Views
@@ -215,15 +216,21 @@ defmodule OneConcWeb.AdminController do
 
   def questions(conn, params) do
     status = if params["status"] == "verificada_auto", do: "verificada_auto", else: "pendente"
-    Json.ok(conn, %{items: status |> Exams.list_questions() |> Enum.map(&Views.admin_question/1)})
+
+    Json.ok(conn, %{
+      items: status |> Exams.list_questions() |> Enum.map(&Views.admin_question/1),
+      subjects: Blueprints.all_subjects()
+    })
   end
 
-  def approve_question(conn, %{"id" => id}), do: review_question(conn, id, "aprovada")
-  def reject_question(conn, %{"id" => id}), do: review_question(conn, id, "rejeitada")
+  def approve_question(conn, %{"id" => id} = params) do
+    with {:ok, _question} <- Exams.approve_question(admin_id(conn), id, params["subjectId"]),
+         do: Json.ok(conn, %{status: "aprovada"})
+  end
 
-  defp review_question(conn, id, status) do
-    with {:ok, _question} <- Exams.review_question(admin_id(conn), id, status),
-         do: Json.ok(conn, %{status: status})
+  def reject_question(conn, %{"id" => id}) do
+    with {:ok, _question} <- Exams.reject_question(admin_id(conn), id),
+         do: Json.ok(conn, %{status: "rejeitada"})
   end
 
   defp admin_id(conn), do: conn.assigns.user.id

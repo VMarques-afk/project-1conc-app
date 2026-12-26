@@ -108,7 +108,7 @@ defmodule OneConcWeb.Views do
     Map.take(
       question,
       ~w(id board organ exam_year subject_tag topic_tag question_format statement options
-                          correct_option_ids official_commentary origin review_status area source_references)a
+                          correct_option_ids official_commentary origin review_status area subject_id source_references)a
     )
   end
 end

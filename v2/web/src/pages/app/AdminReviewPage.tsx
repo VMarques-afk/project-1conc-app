@@ -3,8 +3,9 @@ import { Navigate } from 'react-router-dom';
 import { ApiErrorNotice } from '../../components/mvp/ApiErrorNotice.tsx';
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
 import { useApi } from '../../hooks.ts';
+import { AREA_CATALOG } from '../../mocks/areas.ts';
 import { api, errorMessage } from '../../services/api.ts';
-import type { AdminQuestion, ContentReview } from '../../types/mvp.ts';
+import type { AdminQuestion, ContentReview, StudyArea } from '../../types/mvp.ts';
 
 const FIELDS: Record<ContentReview['kind'], Array<[key: string, label: string]>> = {
   lei: [
@@ -143,7 +144,14 @@ function ReviewCard({ review, onDone }: { review: ContentReview; onDone: () => v
   );
 }
 
-function QuestionCard({ question, onDone }: { question: AdminQuestion; onDone: () => void }) {
+function QuestionCard(props: {
+  question: AdminQuestion;
+  subjects: Array<{ id: string; name: string; area: StudyArea }>;
+  onDone: () => void;
+}) {
+  const { question, subjects, onDone } = props;
+  const [subjectId, setSubjectId] = useState(question.subjectId ?? '');
+
   return (
     <article className={cardClass}>
       <p className="text-xs text-[var(--ink-muted)]">
@@ -168,9 +176,24 @@ function QuestionCard({ question, onDone }: { question: AdminQuestion; onDone: (
       {question.officialCommentary && (
         <p className="mt-3 text-xs text-[var(--ink-secondary)]">{question.officialCommentary}</p>
       )}
+      <label className="mt-4 block text-xs font-semibold text-[var(--ink-primary)]">
+        Disciplina em que a questão será usada
+        <select
+          value={subjectId}
+          onChange={(e) => setSubjectId(e.target.value)}
+          className="mt-1 block w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-2 text-sm font-normal"
+        >
+          <option value="">Escolha antes de aprovar</option>
+          {subjects.map((subject) => (
+            <option key={subject.id} value={subject.id}>
+              {AREA_CATALOG[subject.area].shortName}: {subject.name}
+            </option>
+          ))}
+        </select>
+      </label>
       <Actions
-        onApprove={() => api.decideQuestion(question.id, 'approve')}
-        onReject={() => api.decideQuestion(question.id, 'reject')}
+        onApprove={() => api.approveQuestion(question.id, subjectId)}
+        onReject={() => api.rejectQuestion(question.id)}
         onDone={onDone}
       />
     </article>
@@ -227,7 +250,11 @@ function ReviewQueue() {
           <p className="text-sm text-[var(--ink-muted)]">Nenhuma questão nesta situação.</p>
         )}
         {questions.data?.items.map((question) => (
-          <QuestionCard key={question.id} question={question} onDone={() => void questions.reload()} />
+          <QuestionCard
+            key={question.id}
+            question={question}
+            subjects={questions.data?.subjects ?? []}
+            onDone={() => void questions.reload()} />
         ))}
       </section>
     </div>

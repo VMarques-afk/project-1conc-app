@@ -6,6 +6,7 @@ defmodule OneConc.Exams do
   sempre calculados aqui.
   """
   import Ecto.Query
+  alias OneConc.Catalog.Blueprints
   alias OneConc.Engine.{Behavior, Irt}
   alias OneConc.Exams.{Answer, Assembly, Attempt, Question, Scoring, Slots}
   alias OneConc.{Progress, Repo, Students}
@@ -428,16 +429,43 @@ defmodule OneConc.Exams do
     )
   end
 
-  def review_question(admin_id, question_id, status) when status in ["aprovada", "rejeitada"] do
+  def reject_question(admin_id, question_id),
+    do: review_question(question_id, &decide(&1, admin_id, "rejeitada"))
+
+  @doc """
+  Aprova a questão. Sem área e disciplina ela nunca entraria em uma prova, então o revisor
+  precisa informar `subject_id` quando a importação não conseguiu classificá-la.
+  """
+  def approve_question(admin_id, question_id, subject_id \\ nil) do
+    review_question(question_id, fn question ->
+      wanted = subject_id || question.subject_id
+
+      case Enum.find(Blueprints.all_subjects(), &(&1.id == wanted)) do
+        nil ->
+          {:error, :subject_required}
+
+        subject ->
+          question
+          |> Ecto.Changeset.change(area: subject.area, subject_id: subject.id)
+          |> decide(admin_id, "aprovada")
+      end
+    end)
+  end
+
+  defp decide(question, admin_id, status) do
+    question
+    |> Ecto.Changeset.change(
+      review_status: status,
+      reviewed_by: admin_id,
+      reviewed_at: DateTime.utc_now()
+    )
+    |> Repo.update()
+  end
+
+  defp review_question(question_id, fun) do
     with {:ok, id} <- Ecto.UUID.cast(question_id),
          %Question{} = question <- Repo.get(Question, id) do
-      question
-      |> Ecto.Changeset.change(
-        review_status: status,
-        reviewed_by: admin_id,
-        reviewed_at: DateTime.utc_now()
-      )
-      |> Repo.update()
+      fun.(question)
     else
       _none -> {:error, :not_found}
     end

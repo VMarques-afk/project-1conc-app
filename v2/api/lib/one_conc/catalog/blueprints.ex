@@ -184,6 +184,15 @@ defmodule OneConc.Catalog.Blueprints do
 
   def subject_names(area), do: Enum.map(for_area(area, nil).subjects, & &1.name)
 
+  @doc "Todas as disciplinas de todas as áreas, para classificar questões na revisão."
+  def all_subjects,
+    do:
+      for(
+        area <- @areas,
+        s <- for_area(area, nil).subjects,
+        do: %{id: s.id, name: s.name, area: area}
+      )
+
   @doc "Descobre a área e a disciplina de um texto livre como \"Direito Penal\"."
   def classify(subject_tag, preferred_area \\ nil) do
     areas =

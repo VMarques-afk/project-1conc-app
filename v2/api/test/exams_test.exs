@@ -120,6 +120,29 @@ defmodule OneConc.ExamsTest do
     assert Repo.reload!(profile).integrity_score == 93
   end
 
+  test "questão sem disciplina só é aprovada com classificação, e então entra na prova" do
+    [question | _] = seed_questions("direito", "FGV", 1)
+
+    question
+    |> Ecto.Changeset.change(area: nil, subject_id: nil, review_status: "pendente")
+    |> Repo.update!()
+
+    admin = user_fixture()
+    path = "/api/admin/questions/#{question.id}/approve"
+    listed = admin |> admin_conn() |> get("/api/admin/questions") |> json_response(200)
+    assert [%{"subjectId" => nil}] = listed["items"]
+    assert %{"id" => _, "name" => _, "area" => _} = hd(listed["subjects"])
+
+    assert admin |> admin_conn() |> post(path, %{}) |> json_response(422)
+    assert admin |> admin_conn() |> post(path, %{subjectId: "inventada"}) |> json_response(422)
+    assert Repo.reload!(question).review_status == "pendente"
+
+    assert admin |> admin_conn() |> post(path, %{subjectId: "dir-penal"}) |> json_response(200)
+
+    assert %{area: "direito", subject_id: "dir-penal", review_status: "aprovada"} =
+             Repo.reload!(question)
+  end
+
   test "nota líquida nunca é negativa" do
     assert Scoring.summarize([true, false, false], 1.0).score_percent == 0.0
     assert Scoring.summarize([true, false, nil, nil], 0.0).score_percent == 25.0

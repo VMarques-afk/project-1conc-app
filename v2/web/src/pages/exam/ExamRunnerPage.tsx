@@ -59,6 +59,7 @@ export function ExamRunnerPage({ mode }: { mode: 'diagnostico' | 'prova' }) {
   // Fonte da verdade para gravações, sem depender do ciclo de renderização.
   const answersRef = useRef<Answers>({});
   const unsavedRef = useRef(new Set<string>());
+  const savingRef = useRef(new Set<string>());
   const visibleSinceRef = useRef(Date.now());
   const submittingRef = useRef(false);
   const receivedAtRef = useRef(0);
@@ -106,17 +107,24 @@ export function ExamRunnerPage({ mode }: { mode: 'diagnostico' | 'prova' }) {
   const save = useCallback(
     async (questionId: string) => {
       if (!attemptId) return;
-      const snapshot = answersRef.current[questionId];
       unsavedRef.current.add(questionId);
       setHasUnsaved(true);
+      // Um envio por vez: em paralelo, o mais antigo poderia chegar por último e valer.
+      if (savingRef.current.has(questionId)) return;
+      savingRef.current.add(questionId);
       try {
-        await api.saveAnswer(attemptId, snapshot);
-        // Se mudou durante o envio, continua pendente.
-        if (answersRef.current[questionId] === snapshot) unsavedRef.current.delete(questionId);
+        let snapshot;
+        do {
+          snapshot = answersRef.current[questionId];
+          await api.saveAnswer(attemptId, snapshot);
+        } while (answersRef.current[questionId] !== snapshot);
+        unsavedRef.current.delete(questionId);
       } catch (error) {
         // Prazo encerrado ou prova já fechada: repetir não adianta.
         if (error instanceof ApiError && error.status === 409) unsavedRef.current.clear();
         else setUnstable(true);
+      } finally {
+        savingRef.current.delete(questionId);
       }
       setHasUnsaved(unsavedRef.current.size > 0);
     },

@@ -13,6 +13,7 @@ import type {
   LiveJournalItem,
   StudentProfile,
   StudentProgress,
+  StudyArea,
 } from '../types/mvp.ts';
 import { supabase } from './auth.ts';
 
@@ -131,9 +132,13 @@ export const api = {
     request<unknown>('POST', `/admin/reviews/${id}/approve`, { payload, supersededIds }),
   rejectReview: (id: string) => request<unknown>('POST', `/admin/reviews/${id}/reject`),
   adminQuestions: (status: 'pendente' | 'verificada_auto') =>
-    request<{ items: AdminQuestion[] }>('GET', `/admin/questions?status=${status}`),
-  decideQuestion: (id: string, decision: 'approve' | 'reject') =>
-    request<unknown>('POST', `/admin/questions/${id}/${decision}`),
+    request<{
+      items: AdminQuestion[];
+      subjects: Array<{ id: string; name: string; area: StudyArea }>;
+    }>('GET', `/admin/questions?status=${status}`),
+  approveQuestion: (id: string, subjectId: string) =>
+    request<unknown>('POST', `/admin/questions/${id}/approve`, { subjectId }),
+  rejectQuestion: (id: string) => request<unknown>('POST', `/admin/questions/${id}/reject`),
 };
 
 export function errorMessage(error: unknown): string {

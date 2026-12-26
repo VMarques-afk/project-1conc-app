@@ -13,6 +13,7 @@ defmodule OneConcWeb.Json do
     time_is_up: {409, "O tempo da prova acabou."},
     invalid_answer: {422, "Resposta inválida para esta questão."},
     invalid_content: {422, "Preencha todos os campos obrigatórios antes de aprovar."},
+    subject_required: {422, "Escolha a disciplina antes de aprovar esta questão."},
     invalid_image: {422, "Envie uma foto JPG, PNG, WEBP ou HEIC de até 5 MB."},
     essay_too_short: {422, "Escreva pelo menos 200 caracteres antes de enviar para correção."},
     empty_message: {422, "Escreva sua pergunta."},

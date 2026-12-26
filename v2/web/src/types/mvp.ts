@@ -258,6 +258,7 @@ export interface AdminQuestion {
   examYear: number;
   subjectTag: string;
   topicTag: string;
+  subjectId: string | null;
   statement: string;
   options: QuestionOption[];
   correctOptionIds: string[];
