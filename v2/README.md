@@ -48,6 +48,12 @@ npm run dev
 
 A interface abre em `http://localhost:5173`.
 
+No Supabase, autorize também `http://localhost:5173/login` e `http://localhost:5173/redefinir-senha`. O banco local começa sem questões: elas são geradas quando há `GEMINI_API_KEY` no `.env`, ou podem ser copiadas do projeto atual (só leitura):
+
+```bash
+docker compose exec -e LEGACY_SUPABASE_URL=https://PROJETO-ATUAL.supabase.co -e LEGACY_SUPABASE_KEY=CHAVE-PUBLICAVEL api bin/one_conc eval OneConc.Release.import_legacy
+```
+
 ### Testes
 
 O banco de testes é o mesmo contêiner. Com Elixir 1.18 instalado, em `api/`:
