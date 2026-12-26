@@ -1,0 +1,267 @@
+export type StudyArea = 'direito' | 'policial' | 'ti';
+export type StudentLevel = 'iniciante' | 'intermediario' | 'avancado';
+export type ExamBoard = 'CEBRASPE' | 'FGV' | 'FCC' | 'VUNESP' | 'CESGRANRIO';
+export type ExamKind = 'diagnostico' | 'orientativa' | 'nao_oficial' | 'avaliativa_real';
+
+export interface AreaMetadata {
+  id: StudyArea;
+  name: string;
+  shortName: string;
+  tagline: string;
+  description: string;
+  targetConcursos: string[];
+  recommendedBoards: ExamBoard[];
+  journalTitle: string;
+  journalEditionLabel: string;
+  themeLabel: string;
+}
+
+export interface QuestionOption {
+  id: string;
+  text: string;
+}
+
+/** Questão durante a prova: a API nunca envia o gabarito nesta fase. */
+export interface ExamQuestion {
+  id: string;
+  number: number;
+  subject: string;
+  topic: string;
+  statement: string;
+  options: QuestionOption[];
+  selectedOption: string | null;
+  timeSpentMs: number;
+  optionSwitches: number;
+}
+
+export type AttemptStatus =
+  | 'preparando'
+  | 'pronta'
+  | 'em_andamento'
+  | 'concluida'
+  | 'abandonada'
+  | 'falhou';
+
+export interface ExamAttempt {
+  id: string;
+  slotId: string;
+  title: string;
+  kind: ExamKind;
+  board: ExamBoard;
+  penaltyFactor: number;
+  durationMinutes: number;
+  questionCount: number;
+  status: AttemptStatus;
+  errorMessage: string | null;
+  deadlineAt: string | null;
+  serverNow: string;
+  questions: ExamQuestion[];
+}
+
+export interface AnswerPayload {
+  questionId: string;
+  selectedOption: string | null;
+  timeSpentMs: number;
+  optionSwitches: number;
+}
+
+export interface WrongQuestionDiagnosis {
+  questionId: string;
+  questionNumber: number;
+  subject: string;
+  topic: string;
+  statement: string;
+  options: QuestionOption[];
+  selectedOptionId: string | null;
+  correctOptionId: string;
+  errorType: string;
+  diagnosis: string;
+  commentary: string | null;
+  sources: string[];
+  aiGenerated: boolean;
+  humanReviewed: boolean;
+}
+
+export interface ExamSubmissionResult {
+  attemptId: string;
+  examId: string;
+  examTitle: string;
+  area: StudyArea;
+  board: ExamBoard;
+  penaltyFactor: number;
+  completedAt: string;
+  totalQuestions: number;
+  correctCount: number;
+  wrongCount: number;
+  blankCount: number;
+  scorePercent: number;
+  elapsedSeconds: number;
+  isDiagnostic: boolean;
+  wrongDiagnoses: WrongQuestionDiagnosis[];
+}
+
+export interface AbandonmentPenaltyRecord {
+  id: string;
+  examId: string;
+  examTitle: string;
+  area: StudyArea;
+  abandonedAt: string;
+  answeredCount: number;
+  totalQuestions: number;
+  penaltyPoints: number;
+}
+
+export interface StudentProfile {
+  userId: string;
+  name: string;
+  email: string;
+  area: StudyArea;
+  targetConcurso: string;
+  board: ExamBoard;
+  level: StudentLevel;
+  selectedSubjects: string[];
+  areaSubjects: Array<{ id: string; name: string }>;
+  onboardingCompleted: boolean;
+  diagnosticCompleted: boolean;
+  streakDays: number;
+  integrityScore: number;
+  isAdmin: boolean;
+  completedMaterialIds: string[];
+  reviewedErrorIds: string[];
+  penalties: AbandonmentPenaltyRecord[];
+  examResults: Record<string, ExamSubmissionResult>;
+}
+
+export interface SubjectState {
+  subjectId: string;
+  subjectName: string;
+  normalizedMastery: number;
+  retentionR: number;
+  answeredCount: number;
+  isConfident: boolean;
+  recommendedLevel: 'iniciante' | 'intermediario' | 'avancado' | 'especialista';
+  needsSpacedReview: boolean;
+  priorityOmega: number;
+}
+
+export interface ReviewCard {
+  id: string;
+  questionId: string;
+  subjectName: string;
+  topic: string;
+  badgeLabel: string;
+  headline: string;
+  retentionPercent: number;
+  hoursUntilReviewDue: number;
+  statement: string | null;
+  correctAnswer: string | null;
+  commentary: string | null;
+}
+
+export interface StudentProgress {
+  subjects: SubjectState[];
+  nextBatch: Array<{ subjectId: string; subjectName: string; topic: string; questionCount: number }>;
+  cards: ReviewCard[];
+}
+
+export interface LiveEditalItem {
+  id: string;
+  slug: string;
+  title: string;
+  organ: string;
+  board: string;
+  examYear: number;
+  status: 'Aberto' | 'Previsto' | 'Histórico';
+  categoryTrack: string;
+  sourceUrl: string | null;
+  requirementsSummary: string | null;
+  keySubjects: string[];
+  discoveredAt: string;
+}
+
+export interface LiveJournalItem {
+  id: string;
+  normIdentifier: string;
+  title: string;
+  section: 'Legislação' | 'Editais & Bancas';
+  summary: string;
+  previousRule: string | null;
+  newRule: string;
+  officialUrl: string | null;
+  publishedAtMs: number;
+  tags: string[];
+}
+
+export interface LibraryItem {
+  id: string;
+  subject: string;
+  topic: string;
+  sourceReference: string;
+  content: string;
+  effectiveDate: string;
+}
+
+export type EssaySubmissionModality = 'handwritten' | 'typed';
+
+export interface EssayTopicProposal {
+  title: string;
+  motivatingContext: string;
+  commandPrompts: string[];
+  targetSubjectId: string;
+  targetTopic: string;
+  minLines: number;
+  maxLines: number;
+}
+
+export interface HandwritingTranscriptionResult {
+  transcribedText: string;
+  estimatedLineCount: number;
+  legibilityScore: number;
+  uncertaintySigmaOcr: number;
+  uncertainWords: string[];
+  isLegibleForGrading: boolean;
+  inspectorNotesPtBr: string;
+}
+
+export interface EssayEvaluationReport {
+  contentMacroScore: number;
+  grammarPenaltyDiscount: number;
+  finalScore: number;
+  maxScore: number;
+  uncertaintySigmaGrade: number;
+  criteriaBreakdown: Array<{
+    criterionName: string;
+    score: number;
+    maxScore: number;
+    feedbackPtBr: string;
+  }>;
+  grammarIssues: string[];
+  detectedGaps: Array<{ subjectId: string; topic: string; descriptionPtBr: string }>;
+  overallSynthesisPtBr: string;
+}
+
+export interface ContentReview {
+  id: string;
+  kind: 'lei' | 'edital' | 'material';
+  externalId: string;
+  title: string;
+  sourceUrl: string | null;
+  payload: Record<string, unknown>;
+  supersededCandidates: Array<{ id: string; sourceReference: string; content: string }>;
+  createdAt: string;
+}
+
+export interface AdminQuestion {
+  id: string;
+  board: string;
+  organ: string;
+  examYear: number;
+  subjectTag: string;
+  topicTag: string;
+  subjectId: string | null;
+  statement: string;
+  options: QuestionOption[];
+  correctOptionIds: string[];
+  officialCommentary: string | null;
+  origin: 'prova_real' | 'ia';
+}

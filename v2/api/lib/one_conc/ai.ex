@@ -1,0 +1,126 @@
+defmodule OneConc.AI do
+  @moduledoc """
+  Único caminho até o Gemini. A chave vai no cabeçalho (nunca na URL), e uma falha
+  temporária tenta o próximo modelo. Os prompts são montados só no servidor.
+  """
+  require Logger
+
+  @base "https://generativelanguage.googleapis.com/v1beta/models"
+
+  def configured?, do: is_binary(Application.get_env(:one_conc, :gemini_api_key))
+
+  @doc "Pede uma resposta em JSON. Devolve `{:ok, dados, modelo}`."
+  def json(parts, opts \\ []) do
+    with {:ok, text, model} <- generate(parts, Keyword.put(opts, :mime, "application/json")),
+         {:ok, data} <- decode(text) do
+      {:ok, data, model}
+    end
+  end
+
+  def text(parts, opts \\ []), do: generate(parts, Keyword.put(opts, :mime, "text/plain"))
+
+  @doc "Vetor de 768 dimensões, no formato textual do pgvector."
+  def embed(text) do
+    model = Application.fetch_env!(:one_conc, :ai_embedding_model)
+
+    body = %{
+      model: "models/#{model}",
+      content: %{parts: [%{text: String.slice(text, 0, 2500)}]},
+      outputDimensionality: 768
+    }
+
+    case post(model, "embedContent", body, 8_000) do
+      {:ok, %{"embedding" => %{"values" => values}}} when length(values) == 768 ->
+        {:ok, "[" <> Enum.map_join(values, ",", &to_string/1) <> "]"}
+
+      {:ok, _unexpected} ->
+        {:error, :invalid_ai_response}
+
+      error ->
+        error
+    end
+  end
+
+  defp generate(parts, opts) do
+    models = Keyword.get(opts, :models) || Application.fetch_env!(:one_conc, :ai_models)
+
+    body =
+      %{
+        contents: [%{role: "user", parts: parts}],
+        generationConfig: %{
+          temperature: Keyword.get(opts, :temperature, 0.4),
+          responseMimeType: Keyword.fetch!(opts, :mime)
+        }
+      }
+      |> put_system(opts[:system])
+
+    try_models(models, body, Keyword.get(opts, :timeout, 45_000), {:error, :ai_unavailable})
+  end
+
+  defp put_system(body, nil), do: body
+  defp put_system(body, text), do: Map.put(body, :systemInstruction, %{parts: [%{text: text}]})
+
+  defp try_models([], _body, _timeout, last_error), do: last_error
+
+  defp try_models([model | rest], body, timeout, _last_error) do
+    with {:ok, data} <- post(model, "generateContent", body, timeout),
+         {:ok, text} <- extract_text(data) do
+      {:ok, text, model}
+    else
+      # Configuração ausente ou recusada não melhora trocando de modelo.
+      {:error, reason} when reason in [:ai_not_configured, :ai_rejected] -> {:error, reason}
+      {:error, reason} -> try_models(rest, body, timeout, {:error, reason})
+    end
+  end
+
+  defp post(model, action, body, timeout) do
+    case Application.get_env(:one_conc, :gemini_api_key) do
+      nil ->
+        {:error, :ai_not_configured}
+
+      key ->
+        [
+          url: "#{@base}/#{model}:#{action}",
+          headers: [{"x-goog-api-key", key}],
+          json: body,
+          receive_timeout: timeout,
+          retry: false
+        ]
+        |> OneConc.HTTP.new()
+        |> Req.post()
+        |> handle_response(model)
+    end
+  end
+
+  defp handle_response({:ok, %{status: 200, body: body}}, _model) when is_map(body),
+    do: {:ok, body}
+
+  defp handle_response({:ok, %{status: status}}, model) do
+    Logger.warning("Gemini respondeu #{status} em #{model}")
+    if status in [400, 401, 403], do: {:error, :ai_rejected}, else: {:error, :ai_unavailable}
+  end
+
+  defp handle_response({:error, error}, model) do
+    Logger.warning("Falha de rede no Gemini (#{model}): #{Exception.message(error)}")
+    {:error, :ai_unavailable}
+  end
+
+  defp extract_text(%{"candidates" => [%{"content" => %{"parts" => parts}} | _]}) do
+    case Enum.map_join(parts, "", &Map.get(&1, "text", "")) |> String.trim() do
+      "" -> {:error, :invalid_ai_response}
+      text -> {:ok, text}
+    end
+  end
+
+  defp extract_text(_data), do: {:error, :invalid_ai_response}
+
+  defp decode(text) do
+    text
+    |> String.replace(~r/\A```(?:json)?\s*|\s*```\z/, "")
+    |> Jason.decode()
+    |> case do
+      {:ok, data} -> {:ok, data}
+      {:error, _invalid} -> {:error, :invalid_ai_response}
+    end
+  end
+end
