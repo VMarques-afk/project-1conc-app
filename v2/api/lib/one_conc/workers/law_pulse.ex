@@ -89,7 +89,7 @@ defmodule OneConc.Workers.LawPulse do
   defp relevant?(_doc, _type), do: false
 
   defp draft(norm) do
-    case AI.json([%{text: prompt(norm)}], temperature: 0.1) do
+    case AI.json([%{text: prompt(norm)}], temperature: 0.1, purpose: "leis") do
       {:ok, %{"isRelevantForExams" => relevant?} = raw, _model} when is_boolean(relevant?) ->
         Reviews.enqueue!(%{
           kind: "lei",

@@ -39,7 +39,8 @@ defmodule OneConc.Essays do
     topic = Enum.random(subject.syllabus_topics)
 
     with :ok <- Quota.consume(profile.user_id, :essay),
-         {:ok, raw, _model} <- AI.json([%{text: proposal_prompt(profile.board, subject, topic)}]),
+         {:ok, raw, _model} <-
+           AI.json([%{text: proposal_prompt(profile.board, subject, topic)}], purpose: "redacao"),
          {:ok, proposal} <- parse_proposal(raw, subject, topic) do
       {:ok,
        Repo.insert!(%__MODULE__{
@@ -98,7 +99,7 @@ defmodule OneConc.Essays do
             "uncertaintySigmaOcr" => sigma
           } = raw, model}
          when is_binary(text) and is_number(legibility) and is_number(sigma) <-
-           AI.json(parts, temperature: 0.1, timeout: 60_000) do
+           AI.json(parts, temperature: 0.1, timeout: 60_000, purpose: "redacao") do
       text = String.trim(text)
       legibility = clamp(legibility, 0, 1)
 
@@ -151,6 +152,7 @@ defmodule OneConc.Essays do
     with :ok <- Quota.consume(essay.user_id, :essay),
          {:ok, raw, model} <-
            AI.json([%{text: evaluation_prompt(essay, blueprint, text, scale)}],
+             purpose: "redacao",
              temperature: 0.2,
              timeout: 60_000
            ),

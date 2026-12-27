@@ -12,6 +12,7 @@ import {
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
 import { AREA_CATALOG } from '../../mocks/areas.ts';
 import { getExamSlotsForArea } from '../../config/examSlots.ts';
+import { ContestExams } from '../../components/ContestExams.tsx';
 import { SubjectInterestSelector } from '../../components/mvp/SubjectInterestSelector.tsx';
 
 /**
@@ -345,6 +346,8 @@ export function ExamsListPage() {
           })}
         </div>
       </section>
+
+      <ContestExams />
     </div>
   );
 }

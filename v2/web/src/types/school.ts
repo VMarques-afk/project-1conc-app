@@ -1,0 +1,178 @@
+import type { ContestExam } from './mvp.ts';
+
+export type LessonDepth = 'rapida' | 'completa' | 'detalhada';
+export type TopicStatus = 'nova' | 'em_andamento' | 'concluida' | 'dispensada' | 'revisar';
+
+export interface TrailTopic {
+  subjectId: string;
+  subjectName: string;
+  topic: string;
+  /** Parte esperada da prova, em %. É tendência, não garantia. */
+  share: number;
+  /** Questões reais em que o tópico apareceu. */
+  seen: number;
+  /** Cabe no tempo que falta até a prova. */
+  essential: boolean;
+  status: TopicStatus;
+  score: number | null;
+  reviewAt: string | null;
+}
+
+export type Confidence = 'alta' | 'media' | 'baixa';
+
+export interface Forecast {
+  sample: { total: number; board: number; organ: number };
+  confidence: Confidence;
+}
+
+export interface Trail {
+  pace: { depth: LessonDepth; lessonMinutes: number; fits: number; topics: number; phase: string };
+  daysLeft: number | null;
+  contest: Pick<ContestExam, 'id' | 'organ' | 'role' | 'board'> | null;
+  forecast: Forecast;
+  topics: TrailTopic[];
+  next: TrailTopic | null;
+  done: number;
+}
+
+export interface LessonTask {
+  id: string;
+  type: 'escolha' | 'julgar' | 'completar' | 'ordenar';
+  prompt: string;
+  options: string[];
+}
+
+export interface TaskFeedback {
+  done: boolean;
+  correct: boolean;
+  answer: number[] | null;
+  explanation: string | null;
+  hint: string | null;
+}
+
+export interface Lesson {
+  id: string;
+  subjectId: string;
+  topic: string;
+  depth: LessonDepth;
+  minutes: number;
+  title: string;
+  goal: string;
+  status: 'em_andamento' | 'concluida' | 'dispensada';
+  sources: string[];
+  blocks: Array<{
+    title: string;
+    explanation: string;
+    example: string;
+    task: LessonTask | null;
+    feedback: TaskFeedback | null;
+  }>;
+  challenge: LessonTask[];
+}
+
+export interface LessonResult {
+  mode: 'aula' | 'ja_sei' | 'revisao';
+  passed: boolean;
+  score: number;
+  reviewAt: string | null;
+  tasks: Array<{
+    id: string;
+    correct: boolean | null;
+    answer: number[] | null;
+    explanation: string | null;
+  }>;
+  summary: string[];
+}
+
+// --- Administração --------------------------------------------------------------------------
+
+export interface ExamAgent {
+  id: string;
+  name: string;
+  organ: string;
+  board: string;
+  questionFormat: string;
+  status: 'ativo' | 'pausado' | 'aposentado';
+  statusReason: string | null;
+  pausedUntil: string | null;
+  rules: {
+    style: string[];
+    words: [number, number];
+    role: string;
+    subjects: Array<{ id: string; name: string; weight: number; topics: string[] }>;
+  };
+  rulesVersion: number;
+  priority: number;
+  dailyRequests: number;
+  requestsToday: number;
+  students: number;
+  questions: { usable: number; rejected: number };
+  gaps: number;
+}
+
+export interface SpendRow {
+  key: string;
+  requests: number;
+  failures: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number | null;
+}
+
+export interface BrainOverview {
+  agents: ExamAgent[];
+  unassigned: Array<{ slug: string; title: string; organ: string; board: string }>;
+  spending: {
+    dailyRequests: number;
+    backgroundRequests: number;
+    today: SpendRow[];
+    week: SpendRow[];
+    models: SpendRow[];
+  };
+  students: Array<{
+    id: string;
+    name: string;
+    target: string;
+    board: string;
+    daysLeft: number | null;
+    dailyMinutes: number;
+    exams: number;
+    average: number | null;
+    lessons: number;
+    lastExamAt: string | null;
+  }>;
+}
+
+export interface AgentForecast extends Forecast {
+  topics: Array<Pick<TrailTopic, 'subjectId' | 'subjectName' | 'topic' | 'share' | 'seen'>>;
+}
+
+export interface PastExam {
+  id: string;
+  board: string;
+  organ: string;
+  role: string;
+  examYear: number;
+  booklet: string | null;
+  sourceUrl: string | null;
+  totalQuestions: number | null;
+  status: 'lendo' | 'revisao' | 'publicada' | 'falhou';
+  errorMessage: string | null;
+  report: Record<string, number>;
+  pending: number;
+  unclassified: number;
+  approved: number;
+}
+
+export interface PastExamUpload {
+  board: string;
+  organ: string;
+  role: string;
+  examYear: number;
+  booklet: string;
+  examPdf: string;
+  keyPdf: string;
+  examUrl: string;
+  keyUrl: string;
+  rightsConfirmed: boolean;
+}

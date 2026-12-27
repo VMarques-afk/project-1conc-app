@@ -278,7 +278,7 @@ export function ExamRunnerPage({ mode }: { mode: 'diagnostico' | 'prova' }) {
         {isPreparing && (
           <p className="mt-2 max-w-md text-xs leading-relaxed text-[var(--ink-secondary)]">
             Cada questão nova é resolvida uma segunda vez, sem ver o gabarito, antes de entrar na
-            prova. Isso pode levar alguns minutos. O cronômetro ainda não começou.
+            prova. Isso pode levar até 3 minutos. O cronômetro ainda não começou.
           </p>
         )}
       </div>

@@ -2,7 +2,7 @@ defmodule OneConc.ExamsTest do
   use OneConc.Case
   use Oban.Testing, repo: OneConc.Repo
   alias OneConc.Exams.{Assembly, Attempt, Question, Scoring}
-  alias OneConc.Workers.{ExpireAttempts, PrepareExam}
+  alias OneConc.Workers.{ExpireAttempts, PrepareExam, StockQuestions}
 
   defp open(profile, slot),
     do: profile |> conn_for() |> post("/api/exams", %{slotId: slot}) |> json_response(201)
@@ -328,6 +328,132 @@ defmodule OneConc.ExamsTest do
 
       assert %{"status" => "pronta", "questionCount" => 8} =
                profile |> conn_for() |> get("/api/attempts/#{id}") |> json_response(200)
+    end
+  end
+
+  describe "banco de questões" do
+    defp insert_contest(subjects, attrs \\ %{}) do
+      row = %{
+        slug: "orgao-teste",
+        title: "Técnico",
+        organ: "Órgão Teste",
+        board: "Cebraspe",
+        exam_year: 2026,
+        status: "aberto",
+        content_hash: "hash-teste",
+        category_track: "policial",
+        blueprint_json: %{"subjects" => subjects, "questionFormat" => "multiple_choice_5"}
+      }
+
+      Repo.insert_all("catalog_exam_editais", [Map.merge(row, attrs)])
+    end
+
+    test "falta pequena é completada na hora, sem esperar a IA" do
+      seed_questions("direito", "FGV", 6)
+      # O diagnóstico pede uma questão de Ética, e não há nenhuma.
+      Repo.delete_all(from q in Question, where: q.subject_id == "dir-etica-oab")
+      attempt = open(user_fixture(), "diagnostico-direito")
+      assert %{"status" => "pronta", "questionCount" => 10} = attempt
+    end
+
+    test "concurso publicado vira prova com as disciplinas e os pesos do edital" do
+      seed_questions("policial", "FGV", 20)
+
+      insert_contest([
+        %{"name" => "Legislação de Trânsito (CTB)", "weightPercent" => 60},
+        %{"name" => "Raciocínio Lógico", "weightPercent" => 40}
+      ])
+
+      # O aluno é de outra área, e mesmo assim pode fazer a prova.
+      profile = user_fixture()
+      listed = profile |> conn_for() |> get("/api/exams") |> json_response(200)
+      assert [%{"id" => "concurso-orgao-teste", "organ" => "Órgão Teste"}] = listed["contests"]
+
+      attempt = start(profile, "concurso-orgao-teste")
+
+      assert Enum.frequencies_by(attempt["questions"], & &1["subject"]) == %{
+               "Legislação de Trânsito (CTB)" => 12,
+               "Raciocínio Lógico" => 8
+             }
+
+      body = %{answers: answers(attempt["questions"], "C")}
+
+      result =
+        profile
+        |> conn_for()
+        |> post("/api/attempts/#{attempt["id"]}/submit", body)
+        |> json_response(200)
+
+      assert result["scorePercent"] == 100.0
+
+      assert Repo.all(from t in "user_attempt_telemetry", distinct: true, select: t.blueprint_id) ==
+               ["area-policial"]
+
+      assert profile
+             |> conn_for()
+             |> post("/api/exams", %{slotId: "concurso-nao-existe"})
+             |> json_response(404)
+    end
+
+    test "linha do edital com várias disciplinas é dividida, sem repetir a mesma" do
+      ids = fn name, area ->
+        name |> OneConc.Catalog.Blueprints.match_subjects(area) |> Enum.map(& &1.id)
+      end
+
+      assert ids.("Direito Penal e Processual Penal", "direito") == [
+               "dir-processual-penal",
+               "dir-penal"
+             ]
+
+      assert ids.("Contabilidade Aplicada e Português", "ti") |> Enum.sort() == [
+               "dir-portugues",
+               "pol-contabilidade"
+             ]
+
+      assert ids.("Direito Constitucional e Administrativo", "policial") == ["pol-const-adm"]
+      assert ids.("Seguridade Social", "direito") == ["con-seguridade"]
+      assert ids.("Assunto desconhecido", "direito") == []
+    end
+
+    test "abastecimento gera um lote, agenda o próximo e para quando a IA recusa" do
+      ai_stub(fn number, letter -> %{number: number, answer: letter, ambiguous: false} end)
+      # Só faltam questões de múltipla escolha de uma disciplina.
+      for area <- ~w(direito policial ti),
+          board <- ~w(FGV CEBRASPE),
+          do: seed_questions(area, board, 20)
+
+      Repo.delete_all(
+        from q in Question,
+          where: q.subject_id == "ti-cloud" and q.question_format == "multiple_choice_5"
+      )
+
+      assert [%{subject_id: "ti-cloud", count: 0}] = StockQuestions.gaps(20)
+      assert :ok = perform_job(StockQuestions, %{})
+      assert [%{count: 10}] = StockQuestions.gaps(20)
+      assert_enqueued(worker: StockQuestions)
+
+      Repo.delete_all(Oban.Job)
+      stub_ai(fn _ -> "isto não é JSON" end)
+      assert :ok = perform_job(StockQuestions, %{})
+      assert_enqueued(worker: StockQuestions)
+
+      Repo.delete_all(Oban.Job)
+      stub_ai(fn _ -> {:status, 429} end)
+      assert {:cancel, _reason} = perform_job(StockQuestions, %{})
+      refute_enqueued(worker: StockQuestions)
+    end
+
+    test "prova da OAB usa quatro alternativas" do
+      insert_contest([%{"name" => "Ética Profissional", "weightPercent" => 100}], %{
+        board: "FGV (OAB)",
+        blueprint_json: %{
+          "subjects" => [%{"name" => "Ética Profissional", "weightPercent" => 100}],
+          "questionFormat" => "multiple_choice_4"
+        }
+      })
+
+      assert {:ok, %{board: "FGV", question_format: "multiple_choice_4"}} =
+               OneConc.Exams.Contests.fetch("concurso-orgao-teste")
     end
   end
 

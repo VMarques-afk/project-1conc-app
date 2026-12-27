@@ -109,6 +109,8 @@ export function getExamSlotById(
   area: StudyArea,
   studentBoard?: ExamBoard
 ): ExamSlot | undefined {
+  // Provas de concurso vêm da API, não desta lista.
+  if (examId.startsWith('concurso-')) return undefined;
   const slots = getExamSlotsForArea(area, studentBoard);
   const exact = slots.find((s) => s.id === examId);
   if (exact) return exact;

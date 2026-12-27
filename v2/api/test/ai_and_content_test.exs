@@ -19,10 +19,7 @@ defmodule OneConc.AiAndContentTest do
     do:
       profile
       |> conn_for()
-      |> post("/api/tutor", %{
-        message: message,
-        history: [%{sender: "student", text: "oi"}, "lixo"]
-      })
+      |> post("/api/tutor", %{message: message, screen: "Página de Estudos"})
 
   describe "tutor" do
     test "responde com o acervo e informa as fontes" do
@@ -44,6 +41,77 @@ defmodule OneConc.AiAndContentTest do
       assert prompt =~ "conjunto de procedimentos"
     end
 
+    test "lembra da conversa entre acessos, só do próprio aluno, e apaga quando pedem" do
+      test = self()
+
+      stub_ai(fn prompt ->
+        send(test, {:prompt, prompt})
+        "Resposta do tutor."
+      end)
+
+      chunk_fixture("CPP - Art. 158-A", "Cadeia de custódia é o registro do vestígio.")
+      profile = user_fixture()
+      other = user_fixture()
+      profile |> ask() |> json_response(200)
+      assert_received {:prompt, _first}
+
+      # A pergunta curta usa a anterior para achar as fontes.
+      assert %{"sources" => ["CPP - Art. 158-A"]} =
+               profile |> ask("E quem faz isso?") |> json_response(200)
+
+      assert_received {:prompt, prompt}
+      assert prompt =~ "Aluno: Como funciona a cadeia de custódia da prova?"
+      assert prompt =~ "Tutor: Resposta do tutor."
+
+      history = fn who -> who |> conn_for() |> get("/api/tutor") |> json_response(200) end
+      items = history.(profile)["items"]
+      assert Enum.map(items, & &1["sender"]) == ~w(student tutor student tutor)
+      assert hd(items)["text"] =~ "cadeia de custódia"
+      assert history.(other) == %{"items" => []}
+
+      other |> conn_for() |> delete("/api/tutor") |> json_response(200)
+      assert length(history.(profile)["items"]) == 4
+      profile |> conn_for() |> delete("/api/tutor") |> json_response(200)
+      assert history.(profile) == %{"items" => []}
+    end
+
+    test "conhece a prova, o plano, os erros e os cards do aluno" do
+      test = self()
+
+      Req.Test.stub(OneConc.HTTP, fn conn ->
+        {:ok, body, conn} = read_body(conn)
+
+        if String.ends_with?(conn.request_path, ":embedContent"),
+          do: send_resp(conn, 503, ""),
+          else:
+            (
+              send(test, {:system, Jason.decode!(body)["systemInstruction"]["parts"]})
+              Req.Test.json(conn, gemini("ok"))
+            )
+      end)
+
+      profile =
+        user_fixture(%{area: "policial", exam_date: Date.add(OneConc.Students.today(), 12)})
+
+      {:ok, card} =
+        OneConc.Study.Cards.insert(%{
+          subject_id: "pol-penal",
+          topic: "Legislação Penal Especial",
+          kind: "conceito",
+          front: "O que é tráfico privilegiado?",
+          back: "Causa de diminuição do art. 33, § 4º.",
+          origin: "ia"
+        })
+
+      {:ok, _} = OneConc.Study.rate_card(profile, card.id, "errei")
+      profile |> ask("O que revisar hoje?") |> json_response(200)
+      assert_received {:system, [%{"text" => system}]}
+      assert system =~ "faltam 12 dias"
+      assert system =~ "Reta final"
+      assert system =~ "Plano de hoje: "
+      assert system =~ "O que é tráfico privilegiado?"
+    end
+
     test "fica bloqueado durante uma prova" do
       seed_questions("direito", "FGV", 6)
       profile = user_fixture()
@@ -61,10 +129,11 @@ defmodule OneConc.AiAndContentTest do
     end
 
     test "respeita o limite diário e avisa quando a IA cai" do
-      Application.put_env(:one_conc, :ai_daily_limits, %{tutor: 2, exam: 20, essay: 12})
+      limits = Application.fetch_env!(:one_conc, :ai_daily_limits)
+      Application.put_env(:one_conc, :ai_daily_limits, %{limits | tutor: 2})
 
       on_exit(fn ->
-        Application.put_env(:one_conc, :ai_daily_limits, %{tutor: 60, exam: 20, essay: 12})
+        Application.put_env(:one_conc, :ai_daily_limits, limits)
       end)
 
       profile = user_fixture()

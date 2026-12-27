@@ -80,7 +80,7 @@ defmodule OneConc.Case do
         subject_tag: subject.name,
         topic_tag: hd(subject.syllabus_topics),
         question_format: format,
-        statement: "Questão #{n} sobre #{subject.name}, com enunciado completo.",
+        statement: "Questão #{n} de #{area} sobre #{subject.name}, com enunciado completo.",
         options: options,
         correct_option_ids: ["C"],
         official_commentary: "COMENTARIO-SECRETO",

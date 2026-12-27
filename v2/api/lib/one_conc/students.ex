@@ -22,6 +22,9 @@ defmodule OneConc.Students do
       field :onboarding_completed, :boolean, default: false
       field :diagnostic_completed, :boolean, default: false
       field :integrity_score, :integer, default: 100
+      field :target_contest, :string
+      field :exam_date, :date
+      field :daily_minutes, :integer, default: 60
       timestamps(inserted_at: :created_at, type: :utc_datetime_usec)
     end
 
@@ -30,7 +33,8 @@ defmodule OneConc.Students do
       profile
       |> cast(
         attrs,
-        ~w(full_name area target_concurso board level selected_subjects onboarding_completed)a,
+        ~w(full_name area target_concurso board level selected_subjects onboarding_completed
+           target_contest exam_date daily_minutes)a,
         empty_values: []
       )
       |> validate_required([:full_name, :area, :board, :level])
@@ -39,7 +43,40 @@ defmodule OneConc.Students do
       |> validate_inclusion(:area, Blueprints.areas())
       |> validate_inclusion(:board, Blueprints.boards())
       |> validate_inclusion(:level, ~w(iniciante intermediario avancado))
+      |> validate_number(:daily_minutes, greater_than_or_equal_to: 15, less_than_or_equal_to: 600)
+      |> validate_change(:exam_date, fn :exam_date, date ->
+        if Date.diff(date, OneConc.Students.today()) in 0..1826,
+          do: [],
+          else: [exam_date: "deve ser uma data futura, em até 5 anos"]
+      end)
+      |> follow_contest()
       |> keep_subjects_of_area()
+    end
+
+    # Escolher o concurso define banca, área e nome do alvo; mudar esses campos à mão desfaz o vínculo.
+    defp follow_contest(changeset) do
+      case fetch_change(changeset, :target_contest) do
+        {:ok, id} when is_binary(id) ->
+          case OneConc.Exams.Contests.fetch(id) do
+            {:ok, contest} ->
+              change(changeset,
+                area: contest.area,
+                board: contest.board,
+                target_concurso: String.slice("#{contest.organ} — #{contest.role}", 0, 160)
+              )
+
+            _unknown ->
+              add_error(changeset, :target_contest, "concurso não encontrado")
+          end
+
+        {:ok, nil} ->
+          changeset
+
+        :error ->
+          if Enum.any?(~w(area board target_concurso)a, &Map.has_key?(changeset.changes, &1)),
+            do: put_change(changeset, :target_contest, nil),
+            else: changeset
+      end
     end
 
     defp keep_subjects_of_area(changeset) do
@@ -137,7 +174,9 @@ defmodule OneConc.Students do
   end
 
   @doc "Dias seguidos com prova concluída (horário de Brasília). Hoje ainda sem prova não zera."
-  def streak_days(user_id, today \\ brasilia_today()) do
+  def streak_days(user_id, today \\ nil) do
+    today = today || today()
+
     days =
       Repo.all(
         from a in Attempt,
@@ -159,5 +198,8 @@ defmodule OneConc.Students do
     |> length()
   end
 
-  defp brasilia_today, do: DateTime.utc_now() |> DateTime.add(-3, :hour) |> DateTime.to_date()
+  @doc "Data de hoje no horário de Brasília."
+  def today, do: brasilia_date(DateTime.utc_now())
+
+  def brasilia_date(datetime), do: datetime |> DateTime.add(-3, :hour) |> DateTime.to_date()
 end

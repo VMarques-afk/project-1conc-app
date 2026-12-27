@@ -30,6 +30,16 @@ defmodule OneConcWeb.Router do
     put "/me/marks/:kind/:item_id", StudentController, :set_mark
     get "/progress", StudentController, :progress
 
+    get "/study", StudyController, :show
+    post "/study/time", StudyController, :add_time
+    get "/study/cards", StudyController, :cards
+    put "/study/cards/:id", StudyController, :rate
+
+    get "/school", SchoolController, :show
+    post "/school/lessons", SchoolController, :open
+    post "/school/lessons/:id/tasks/:task_id", SchoolController, :answer
+    post "/school/lessons/:id/finish", SchoolController, :finish
+
     get "/exams", ExamController, :index
     post "/exams", ExamController, :create
     get "/attempts/:id", ExamController, :show
@@ -43,7 +53,9 @@ defmodule OneConcWeb.Router do
     get "/journal", ContentController, :journal
     get "/library", ContentController, :library
 
+    get "/tutor", TutorController, :index
     post "/tutor", TutorController, :create
+    delete "/tutor", TutorController, :delete
     post "/essays/proposal", EssayController, :proposal
     post "/essays/transcribe", EssayController, :transcribe
     post "/essays/:id/evaluate", EssayController, :evaluate
@@ -58,5 +70,13 @@ defmodule OneConcWeb.Router do
     get "/questions", AdminController, :questions
     post "/questions/:id/approve", AdminController, :approve_question
     post "/questions/:id/reject", AdminController, :reject_question
+
+    get "/agents", AgentController, :index
+    post "/agents/:id/status", AgentController, :set_status
+    get "/agents/:id/forecast", AgentController, :forecast
+    get "/past-exams", PastExamController, :index
+    post "/past-exams", PastExamController, :create
+    post "/past-exams/:id/publish", PastExamController, :publish
+    post "/past-exams/:id/retry", PastExamController, :retry
   end
 end

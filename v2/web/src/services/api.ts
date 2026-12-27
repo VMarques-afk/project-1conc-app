@@ -2,6 +2,7 @@ import type {
   AdminQuestion,
   AnswerPayload,
   ContentReview,
+  ContestExam,
   EssayEvaluationReport,
   EssaySubmissionModality,
   EssayTopicProposal,
@@ -9,12 +10,25 @@ import type {
   ExamSubmissionResult,
   HandwritingTranscriptionResult,
   LibraryItem,
+  TutorMessage,
   LiveEditalItem,
   LiveJournalItem,
   StudentProfile,
   StudentProgress,
   StudyArea,
+  StudyCard,
+  StudyOverview,
 } from '../types/mvp.ts';
+import type {
+  AgentForecast,
+  BrainOverview,
+  Lesson,
+  LessonResult,
+  PastExam,
+  PastExamUpload,
+  TaskFeedback,
+  Trail,
+} from '../types/school.ts';
 import { supabase } from './auth.ts';
 
 const BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').replace(/\/$/, '');
@@ -31,7 +45,7 @@ export class ApiError extends Error {
 }
 
 async function request<T>(
-  method: 'GET' | 'POST' | 'PUT',
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
   body?: unknown,
   timeoutMs = 20_000
@@ -72,7 +86,12 @@ export type ProfilePatch = Partial<
   Pick<
     StudentProfile,
     'name' | 'area' | 'targetConcurso' | 'board' | 'level' | 'selectedSubjects' | 'onboardingCompleted'
-  >
+  > & {
+    /** Texto vazio remove a escolha. */
+    targetContest: string;
+    examDate: string;
+    dailyMinutes: number;
+  }
 >;
 
 export const api = {
@@ -82,6 +101,30 @@ export const api = {
     request<unknown>('PUT', `/me/marks/${kind}/${encodeURIComponent(itemId)}`, { marked }),
   progress: () => request<StudentProgress>('GET', '/progress'),
 
+  study: () => request<StudyOverview>('GET', '/study'),
+  studyCards: (subjectId: string | null) =>
+    request<{ items: StudyCard[] }>(
+      'GET',
+      `/study/cards${subjectId ? `?subjectId=${encodeURIComponent(subjectId)}` : ''}`
+    ),
+  rateStudyCard: (id: string, rating: 'errei' | 'quase' | 'sabia') =>
+    request<{ box: number; dueAt: string }>('PUT', `/study/cards/${id}`, { rating }),
+  addStudyTime: (subjectId: string, seconds: number) =>
+    request<unknown>('POST', '/study/time', { subjectId, seconds }),
+
+  school: () => request<Trail>('GET', '/school'),
+  openLesson: (subjectId: string, topic: string) =>
+    request<{ status: 'preparando' } | { status: 'pronta'; lesson: Lesson }>(
+      'POST',
+      '/school/lessons',
+      { subjectId, topic }
+    ),
+  answerLessonTask: (lessonId: string, taskId: string, answer: number[]) =>
+    request<TaskFeedback>('POST', `/school/lessons/${lessonId}/tasks/${taskId}`, { answer }),
+  finishLesson: (lessonId: string, answers: Record<string, number[]>) =>
+    request<LessonResult>('POST', `/school/lessons/${lessonId}/finish`, { answers }),
+
+  exams: () => request<{ contests: ContestExam[] }>('GET', '/exams'),
   openExam: (slotId: string) => request<ExamAttempt>('POST', '/exams', { slotId }),
   attempt: (id: string) => request<ExamAttempt>('GET', `/attempts/${id}`),
   startAttempt: (id: string) => request<ExamAttempt>('POST', `/attempts/${id}/start`),
@@ -96,15 +139,13 @@ export const api = {
   journal: () => request<{ items: LiveJournalItem[] }>('GET', '/journal'),
   library: () => request<{ items: LibraryItem[] }>('GET', '/library'),
 
-  askTutor: (
-    message: string,
-    history: Array<{ sender: 'tutor' | 'student'; text: string }>,
-    screen: string
-  ) =>
+  tutorHistory: () => request<{ items: TutorMessage[] }>('GET', '/tutor'),
+  clearTutor: () => request<unknown>('DELETE', '/tutor'),
+  askTutor: (message: string, screen: string) =>
     request<{ text: string; sources: string[] }>(
       'POST',
       '/tutor',
-      { message, history, screen },
+      { message, screen },
       AI_TIMEOUT
     ),
 
@@ -127,6 +168,17 @@ export const api = {
     body: { text: string; modality: EssaySubmissionModality; ocrSigma: number }
   ) => request<EssayEvaluationReport>('POST', `/essays/${id}/evaluate`, body, AI_TIMEOUT),
 
+  adminAgents: () => request<BrainOverview>('GET', '/admin/agents'),
+  setAgentStatus: (id: string, action: 'pausar' | 'reativar') =>
+    request<unknown>('POST', `/admin/agents/${id}/status`, { action }),
+  agentForecast: (id: string) => request<AgentForecast>('GET', `/admin/agents/${id}/forecast`),
+  adminPastExams: () => request<{ items: PastExam[] }>('GET', '/admin/past-exams'),
+  uploadPastExam: (body: PastExamUpload) =>
+    request<unknown>('POST', '/admin/past-exams', body, AI_TIMEOUT),
+  publishPastExam: (id: string) =>
+    request<{ approved: number }>('POST', `/admin/past-exams/${id}/publish`),
+  retryPastExam: (id: string) => request<unknown>('POST', `/admin/past-exams/${id}/retry`),
+
   adminReviews: () => request<{ items: ContentReview[] }>('GET', '/admin/reviews'),
   approveReview: (id: string, payload: Record<string, unknown>, supersededIds: string[]) =>
     request<unknown>('POST', `/admin/reviews/${id}/approve`, { payload, supersededIds }),
@@ -134,7 +186,7 @@ export const api = {
   adminQuestions: (status: 'pendente' | 'verificada_auto') =>
     request<{
       items: AdminQuestion[];
-      subjects: Array<{ id: string; name: string; area: StudyArea }>;
+      subjects: Array<{ id: string; name: string; area: StudyArea | 'concursos' }>;
     }>('GET', `/admin/questions?status=${status}`),
   approveQuestion: (id: string, subjectId: string) =>
     request<unknown>('POST', `/admin/questions/${id}/approve`, { subjectId }),

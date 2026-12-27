@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ExternalLink, FileText, Landmark, Loader2, RefreshCw } from 'lucide-react';
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
 import { AREA_CATALOG } from '../../mocks/areas.ts';
@@ -174,6 +174,15 @@ export function EditaisPage() {
                     </p>
                   )}
                 </div>
+
+                {edital.status !== 'Histórico' && edital.keySubjects.length > 0 && (
+                  <Link
+                    to={`/prova/concurso-${edital.slug}`}
+                    className="inline-flex shrink-0 items-center rounded-xl bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[var(--accent-hover)]"
+                  >
+                    Fazer prova
+                  </Link>
+                )}
 
                 {edital.sourceUrl && (
                   <a

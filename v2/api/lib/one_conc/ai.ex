@@ -4,6 +4,7 @@ defmodule OneConc.AI do
   temporária tenta o próximo modelo. Os prompts são montados só no servidor.
   """
   require Logger
+  alias OneConc.AI.Spend
 
   @base "https://generativelanguage.googleapis.com/v1beta/models"
 
@@ -20,7 +21,7 @@ defmodule OneConc.AI do
   def text(parts, opts \\ []), do: generate(parts, Keyword.put(opts, :mime, "text/plain"))
 
   @doc "Vetor de 768 dimensões, no formato textual do pgvector."
-  def embed(text) do
+  def embed(text, meta \\ []) do
     model = Application.fetch_env!(:one_conc, :ai_embedding_model)
 
     body = %{
@@ -29,7 +30,7 @@ defmodule OneConc.AI do
       outputDimensionality: 768
     }
 
-    case post(model, "embedContent", body, 8_000) do
+    case post(model, "embedContent", body, 8_000, Keyword.put_new(meta, :purpose, "busca")) do
       {:ok, %{"embedding" => %{"values" => values}}} when length(values) == 768 ->
         {:ok, "[" <> Enum.map_join(values, ",", &to_string/1) <> "]"}
 
@@ -49,46 +50,85 @@ defmodule OneConc.AI do
         contents: [%{role: "user", parts: parts}],
         generationConfig: %{
           temperature: Keyword.get(opts, :temperature, 0.4),
-          responseMimeType: Keyword.fetch!(opts, :mime)
+          responseMimeType: Keyword.fetch!(opts, :mime),
+          # No nível padrão, uma única questão passa de 50 segundos.
+          thinkingConfig: %{thinkingLevel: Keyword.get(opts, :thinking, "low")}
         }
       }
+      |> put_schema(opts[:schema])
       |> put_system(opts[:system])
 
-    try_models(models, body, Keyword.get(opts, :timeout, 45_000), {:error, :ai_unavailable})
+    try_models(models, body, opts, {:error, :ai_unavailable})
   end
+
+  # Sem o formato obrigatório, boa parte das listas longas volta com JSON quebrado.
+  defp put_schema(body, nil), do: body
+  defp put_schema(body, schema), do: put_in(body, [:generationConfig, :responseSchema], schema)
+
+  @doc """
+  Formato `{"nome": [itens]}` para a opção `schema`. Cada campo é `:string`, `:integer`,
+  `:boolean`, `{:enum, valores}` ou `{:list, tipo}`, e todos são obrigatórios.
+  """
+  def list_schema(name, fields), do: schema(%{name => {:list, fields}})
+
+  @doc "Como `list_schema/2`, para um objeto com vários campos."
+  def schema(fields) when is_map(fields), do: schema_type(fields)
+
+  defp schema_type(fields) when is_map(fields) do
+    %{
+      type: "OBJECT",
+      properties: Map.new(fields, fn {key, type} -> {key, schema_type(type)} end),
+      required: Map.keys(fields)
+    }
+  end
+
+  defp schema_type({:list, type}), do: %{type: "ARRAY", items: schema_type(type)}
+  defp schema_type({:enum, values}), do: %{type: "STRING", enum: values}
+  defp schema_type(type), do: %{type: type |> to_string() |> String.upcase()}
 
   defp put_system(body, nil), do: body
   defp put_system(body, text), do: Map.put(body, :systemInstruction, %{parts: [%{text: text}]})
 
-  defp try_models([], _body, _timeout, last_error), do: last_error
+  defp try_models([], _body, _opts, last_error), do: last_error
 
-  defp try_models([model | rest], body, timeout, _last_error) do
-    with {:ok, data} <- post(model, "generateContent", body, timeout),
+  defp try_models([model | rest], body, opts, _last_error) do
+    timeout = Keyword.get(opts, :timeout, 45_000)
+
+    with {:ok, data} <- post(model, "generateContent", body, timeout, opts),
          {:ok, text} <- extract_text(data) do
       {:ok, text, model}
     else
       # Configuração ausente ou recusada não melhora trocando de modelo.
       {:error, reason} when reason in [:ai_not_configured, :ai_rejected] -> {:error, reason}
-      {:error, reason} -> try_models(rest, body, timeout, {:error, reason})
+      {:error, reason} -> try_models(rest, body, opts, {:error, reason})
     end
   end
 
-  defp post(model, action, body, timeout) do
+  # `meta` diz quem pediu e para quê (`:agent_id` e `:purpose`), para o controle de gasto.
+  defp post(model, action, body, timeout, meta) do
     case Application.get_env(:one_conc, :gemini_api_key) do
       nil ->
         {:error, :ai_not_configured}
 
       key ->
-        [
-          url: "#{@base}/#{model}:#{action}",
-          headers: [{"x-goog-api-key", key}],
-          json: body,
-          receive_timeout: timeout,
-          retry: false
-        ]
-        |> OneConc.HTTP.new()
-        |> Req.post()
-        |> handle_response(model)
+        result =
+          [
+            url: "#{@base}/#{model}:#{action}",
+            headers: [{"x-goog-api-key", key}],
+            json: body,
+            receive_timeout: timeout,
+            retry: false
+          ]
+          |> OneConc.HTTP.new()
+          |> Req.post()
+          |> handle_response(model)
+
+        case result do
+          {:ok, data} -> Spend.record(model, meta, data["usageMetadata"] || %{}, true)
+          _error -> Spend.record(model, meta, %{}, false)
+        end
+
+        result
     end
   end
 
@@ -112,15 +152,31 @@ defmodule OneConc.AI do
     end
   end
 
-  defp extract_text(_data), do: {:error, :invalid_ai_response}
+  defp extract_text(data) do
+    reason =
+      case data do
+        %{"candidates" => [%{"finishReason" => reason} | _]} -> reason
+        _blocked -> Map.get(data, "promptFeedback")
+      end
+
+    Logger.warning("Resposta da IA sem texto: #{inspect(reason)}")
+    {:error, :invalid_ai_response}
+  end
 
   defp decode(text) do
     text
     |> String.replace(~r/\A```(?:json)?\s*|\s*```\z/, "")
     |> Jason.decode()
     |> case do
-      {:ok, data} -> {:ok, data}
-      {:error, _invalid} -> {:error, :invalid_ai_response}
+      {:ok, data} ->
+        {:ok, data}
+
+      {:error, _invalid} ->
+        Logger.warning(
+          "JSON inválido da IA, terminando em: #{inspect(String.slice(text, -80, 80))}"
+        )
+
+        {:error, :invalid_ai_response}
     end
   end
 end

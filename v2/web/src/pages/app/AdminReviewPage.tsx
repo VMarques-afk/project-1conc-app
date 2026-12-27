@@ -31,6 +31,38 @@ const FIELDS: Record<ContentReview['kind'], Array<[key: string, label: string]>>
   ],
 };
 
+interface EditalSubject {
+  name: string;
+  weightPercent?: number;
+  syllabusTopics?: string[];
+}
+
+function subjectsToText(value: unknown): string {
+  if (!Array.isArray(value)) return '';
+  return (value as Array<string | EditalSubject>)
+    .map((item) =>
+      typeof item === 'string'
+        ? item
+        : [item.name, item.weightPercent ?? '', (item.syllabusTopics ?? []).join('; ')].join(' | ')
+    )
+    .join('\n');
+}
+
+function textToSubjects(text: string): EditalSubject[] {
+  return text
+    .split('\n')
+    .map((line) => line.split('|').map((part) => part.trim()))
+    .filter(([name]) => name)
+    .map(([name, weight, topics]) => {
+      const percent = Number((weight ?? '').replace('%', '').replace(',', '.'));
+      return {
+        name,
+        ...(percent > 0 ? { weightPercent: percent } : {}),
+        ...(topics ? { syllabusTopics: topics.split(';').map((t) => t.trim()).filter(Boolean) } : {}),
+      };
+    });
+}
+
 const cardClass = 'rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6';
 
 function Actions(props: { onApprove: () => Promise<unknown>; onReject: () => Promise<unknown>; onDone: () => void }) {
@@ -78,7 +110,9 @@ function Actions(props: { onApprove: () => Promise<unknown>; onReject: () => Pro
 
 function ReviewCard({ review, onDone }: { review: ContentReview; onDone: () => void }) {
   const [payload, setPayload] = useState(review.payload);
+  const [subjects, setSubjects] = useState(() => subjectsToText(review.payload.subjects));
   const [superseded, setSuperseded] = useState<string[]>([]);
+  const isEdital = review.kind === 'edital';
 
   return (
     <article className={cardClass}>
@@ -111,6 +145,23 @@ function ReviewCard({ review, onDone }: { review: ContentReview; onDone: () => v
         ))}
       </div>
 
+      {isEdital && (
+        <label className="mt-3 block text-xs font-semibold text-[var(--ink-primary)]">
+          Disciplinas do edital, uma por linha: nome | peso em % | tópicos separados por ;
+          <textarea
+            rows={5}
+            value={subjects}
+            onChange={(e) => setSubjects(e.target.value)}
+            placeholder="Direito Penal | 20 | Teoria do Crime; Crimes contra a Administração"
+            className="mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-2 text-sm font-normal"
+          />
+          <span className="mt-1 block font-normal text-[var(--ink-secondary)]">
+            Ao aprovar, o concurso ganha um agente exclusivo que segue estas disciplinas. Sem elas,
+            ele fica sem agente e sem prova.
+          </span>
+        </label>
+      )}
+
       {review.supersededCandidates.length > 0 && (
         <fieldset className="mt-4 space-y-2">
           <legend className="text-xs font-semibold text-[var(--ink-primary)]">
@@ -136,7 +187,13 @@ function ReviewCard({ review, onDone }: { review: ContentReview; onDone: () => v
       )}
 
       <Actions
-        onApprove={() => api.approveReview(review.id, payload, superseded)}
+        onApprove={() => 
+          api.approveReview(
+            review.id,
+            isEdital ? { ...payload, subjects: textToSubjects(subjects) } : payload,
+            superseded
+          )
+        }
         onReject={() => api.rejectReview(review.id)}
         onDone={onDone}
       />
@@ -146,7 +203,7 @@ function ReviewCard({ review, onDone }: { review: ContentReview; onDone: () => v
 
 function QuestionCard(props: {
   question: AdminQuestion;
-  subjects: Array<{ id: string; name: string; area: StudyArea }>;
+  subjects: Array<{ id: string; name: string; area: StudyArea | 'concursos' }>;
   onDone: () => void;
 }) {
   const { question, subjects, onDone } = props;
@@ -186,7 +243,7 @@ function QuestionCard(props: {
           <option value="">Escolha antes de aprovar</option>
           {subjects.map((subject) => (
             <option key={subject.id} value={subject.id}>
-              {AREA_CATALOG[subject.area].shortName}: {subject.name}
+              {subject.area === 'concursos' ? 'Concursos' : AREA_CATALOG[subject.area].shortName}: {subject.name}
             </option>
           ))}
         </select>

@@ -10,6 +10,7 @@ import {
   Compass,
   FileCheck2,
   FileText,
+  GraduationCap,
   LogOut,
   Menu,
   Newspaper,
@@ -63,6 +64,27 @@ export function AppLayout() {
     areaExams.find((e) => e.examKind === 'avaliativa_real') ?? areaExams[0];
 
   const navMenus: NavMenuConfig[] = [
+    {
+      id: 'estudos',
+      label: 'Estudos',
+      basePath: '/estudos',
+      icon: GraduationCap,
+      windowTitle: 'Plano de Estudos',
+      windowSubtitle: 'No ritmo do tempo que falta para a sua prova',
+      items: [
+        {
+          label: 'Minha trilha',
+          description: 'Aulas passo a passo, com mini tarefas e revisões.',
+          to: '/estudos/trilha',
+          badge: 'Aulas',
+        },
+        {
+          label: 'Missão de hoje',
+          description: 'Blocos do dia, cards, curvas e tempo de estudo.',
+          to: '/estudos',
+        },
+      ],
+    },
     {
       id: 'provas',
       label: 'Provas',
@@ -142,7 +164,7 @@ export function AppLayout() {
     },
     {
       id: 'evolucao',
-      label: 'Painel de Evolução',
+      label: 'Evolução',
       basePath: '/evolucao',
       icon: BarChart3,
       windowTitle: 'Telemetria de Evolução',
@@ -168,7 +190,7 @@ export function AppLayout() {
     },
     {
       id: 'jornal',
-      label: 'Jornal da Área',
+      label: 'Jornal',
       basePath: '/jornal',
       icon: Newspaper,
       windowTitle: areaMeta.journalTitle,
@@ -252,7 +274,7 @@ export function AppLayout() {
           {/* Menus Desktop com Mini-Janelas (Hover Dropdowns) */}
           <nav
             aria-label="Navegação principal"
-            className="hidden h-full items-center gap-0.5 lg:flex"
+            className="hidden h-full items-center gap-0.5 xl:flex"
           >
             {navMenus.map((menu) => {
               const Icon = menu.icon;
@@ -404,16 +426,22 @@ export function AppLayout() {
                       <Settings className="h-3.5 w-3.5 text-[var(--accent)]" />
                       Configurações
                     </Link>
-                    {student.isAdmin && (
-                      <Link
-                        to="/admin"
-                        onClick={() => setAccountOpen(false)}
-                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-[var(--ink-primary)] transition hover:bg-[var(--accent-soft)]/70"
-                      >
-                        <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" />
-                        Revisão de conteúdo
-                      </Link>
-                    )}
+                    {student.isAdmin &&
+                      [
+                        { to: '/admin/agentes', label: 'Cérebro e agentes' },
+                        { to: '/admin/provas-antigas', label: 'Provas antigas' },
+                        { to: '/admin', label: 'Revisão de conteúdo' },
+                      ].map((item) => (
+                        <Link
+                          key={item.to}
+                          to={item.to}
+                          onClick={() => setAccountOpen(false)}
+                          className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-[var(--ink-primary)] transition hover:bg-[var(--accent-soft)]/70"
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" />
+                          {item.label}
+                        </Link>
+                      ))}
                   </div>
 
                   <div className="p-2">
@@ -442,7 +470,7 @@ export function AppLayout() {
             <button
               type="button"
               onClick={() => setMobileOpen((prev) => !prev)}
-              className="rounded-xl border border-[var(--border-subtle)] p-2 text-[var(--ink-secondary)] lg:hidden"
+              className="rounded-xl border border-[var(--border-subtle)] p-2 text-[var(--ink-secondary)] xl:hidden"
               aria-label="Abrir menu"
             >
               {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
@@ -452,7 +480,7 @@ export function AppLayout() {
 
         {/* Drawer Mobile */}
         {mobileOpen && (
-          <div className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-4 lg:hidden">
+          <div className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-4 xl:hidden">
             <div className="grid gap-1">
               {navMenus.map((menu) => {
                 const Icon = menu.icon;
@@ -478,8 +506,8 @@ export function AppLayout() {
         <Outlet />
       </main>
 
-      {/* Mini Chat Flutuante (Tutor IA) */}
-      <TutorChatWidget />
+      {/* Mini Chat Flutuante (Tutor IA), desligado no servidor por enquanto */}
+      {student.tutorEnabled && <TutorChatWidget />}
     </div>
   );
 }

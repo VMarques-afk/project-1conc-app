@@ -6,7 +6,7 @@ defmodule OneConcWeb.Endpoint do
 
   plug CORSPlug,
     origin: &__MODULE__.cors_origins/0,
-    methods: ["GET", "POST", "PUT", "OPTIONS"],
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     headers: ["Authorization", "Content-Type"],
     credentials: false
 

@@ -28,11 +28,21 @@ defmodule OneConcWeb.StudentController do
       "board" => params["board"],
       "level" => params["level"],
       "selected_subjects" => params["selectedSubjects"],
-      "onboarding_completed" => params["onboardingCompleted"]
+      "onboarding_completed" => params["onboardingCompleted"],
+      "target_contest" => params["targetContest"],
+      "exam_date" => params["examDate"],
+      "daily_minutes" => params["dailyMinutes"]
     }
 
     # Campos ausentes mantêm o valor atual.
     attrs = Map.reject(attrs, fn {_key, value} -> is_nil(value) end)
+
+    # Texto vazio limpa a escolha.
+    attrs =
+      Map.new(attrs, fn
+        {key, ""} when key in ["target_contest", "exam_date"] -> {key, nil}
+        pair -> pair
+      end)
 
     case Students.update_profile(conn.assigns.profile, attrs) do
       {:ok, profile} -> Json.ok(conn, me_payload(profile, conn.assigns.user))
@@ -73,6 +83,7 @@ defmodule OneConcWeb.StudentController do
       streak_days: Students.streak_days(profile.user_id),
       integrity_score: profile.integrity_score,
       is_admin: user.admin?,
+      tutor_enabled: OneConc.AI.Tutor.enabled?(),
       completed_material_ids: Map.get(marks, "material", []),
       reviewed_error_ids: Map.get(marks, "erro", []),
       area_subjects:
@@ -89,12 +100,16 @@ end
 defmodule OneConcWeb.ExamController do
   use OneConcWeb.Controller
   alias OneConc.Exams
-  alias OneConc.Exams.Slots
+  alias OneConc.Exams.{Contests, Slots}
   alias OneConcWeb.Views
 
   def index(conn, _params) do
     profile = conn.assigns.profile
-    Json.ok(conn, %{exams: Slots.list(profile.area, profile.board)})
+
+    Json.ok(conn, %{
+      exams: Slots.list(profile.area, profile.board),
+      contests: Enum.map(Contests.list(profile.area), &Map.delete(&1, :subjects))
+    })
   end
 
   def create(conn, params) do
@@ -141,6 +156,26 @@ defmodule OneConcWeb.ExamController do
   defp user_id(conn), do: conn.assigns.user.id
 end
 
+defmodule OneConcWeb.StudyController do
+  use OneConcWeb.Controller
+  alias OneConc.Study
+
+  def show(conn, _params), do: Json.ok(conn, Study.overview(conn.assigns.profile))
+
+  def cards(conn, params),
+    do: Json.ok(conn, %{items: Study.deck(conn.assigns.profile, params["subjectId"])})
+
+  def rate(conn, %{"id" => id} = params) do
+    with {:ok, result} <- Study.rate_card(conn.assigns.profile, id, params["rating"]),
+         do: Json.ok(conn, result)
+  end
+
+  def add_time(conn, params) do
+    with :ok <- Study.add_time(conn.assigns.profile, params["subjectId"], params["seconds"]),
+         do: Json.ok(conn, %{saved: true})
+  end
+end
+
 defmodule OneConcWeb.ContentController do
   use OneConcWeb.Controller
   alias OneConc.Catalog
@@ -164,10 +199,22 @@ defmodule OneConcWeb.TutorController do
            OneConc.AI.Tutor.reply(
              conn.assigns.profile,
              params["message"],
-             params["history"],
              params["screen"]
            ),
          do: Json.ok(conn, reply)
+  end
+
+  def index(conn, _params) do
+    items =
+      for message <- OneConc.AI.Tutor.history(conn.assigns.user.id),
+          do: Map.take(message, ~w(id sender text sources inserted_at)a)
+
+    Json.ok(conn, %{items: items})
+  end
+
+  def delete(conn, _params) do
+    OneConc.AI.Tutor.clear(conn.assigns.user.id)
+    Json.ok(conn, %{ok: true})
   end
 end
 

@@ -27,6 +27,9 @@ defmodule OneConc.Exams.Question do
     field :discrimination_a, :float, default: 1.2
     field :source_references, {:array, :string}, default: []
     field :source_model, :string
+    # Dono da questão: só a prova do próprio concurso a usa.
+    field :agent_id, :binary_id
+    field :past_exam_id, :binary_id
     field :reviewed_by, :binary_id
     field :reviewed_at, :utc_datetime_usec
     timestamps(inserted_at: :created_at, updated_at: false)
@@ -34,9 +37,10 @@ defmodule OneConc.Exams.Question do
 
   @fields ~w(board organ exam_year subject_tag topic_tag question_format statement options
              correct_option_ids official_commentary style_tags origin review_status area
-             subject_id difficulty_b discrimination_a source_references source_model)a
+             subject_id difficulty_b discrimination_a source_references source_model agent_id)a
 
   def usable_statuses, do: @usable
+  def formats, do: @formats
 
   @doc """
   Única porta de entrada do banco. Gabarito ausente ou inválido é ERRO: a versão antiga
@@ -45,7 +49,9 @@ defmodule OneConc.Exams.Question do
   def changeset(attrs) do
     %__MODULE__{}
     |> cast(attrs, @fields)
-    |> validate_required(@fields -- ~w(official_commentary source_model area subject_id)a)
+    |> validate_required(
+      @fields -- ~w(official_commentary source_model area subject_id agent_id)a
+    )
     |> validate_inclusion(:question_format, @formats)
     |> validate_length(:statement, min: 25, max: 8000)
     |> validate_number(:difficulty_b, greater_than_or_equal_to: -2.5, less_than_or_equal_to: 2.5)

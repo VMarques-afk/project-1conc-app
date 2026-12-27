@@ -21,6 +21,7 @@ defmodule OneConc.Content.Reviews do
   antes de um administrador aprovar.
   """
   import Ecto.Query
+  alias OneConc.Agents.Manager
   alias OneConc.Content.{Knowledge, Review}
   alias OneConc.Repo
 
@@ -132,7 +133,13 @@ defmodule OneConc.Content.Reviews do
     unless is_integer(year) and payload["status"] in ~w(aberto previsto historico),
       do: Repo.rollback(:invalid_content)
 
-    subjects = for name <- list(payload["subjects"]), is_binary(name), do: %{name: name}
+    # O texto pode vir só com nomes ou também com peso e tópicos do edital.
+    subjects =
+      for item <- list(payload["subjects"]), is_binary(item) or is_map(item) do
+        if is_binary(item),
+          do: %{"name" => item},
+          else: Map.take(item, ~w(name weightPercent syllabusTopics))
+      end
 
     Repo.query!(
       """
@@ -155,6 +162,9 @@ defmodule OneConc.Content.Reviews do
         payload["track"]
       ]
     )
+
+    # Concurso novo já nasce com o agente exclusivo dele.
+    Manager.sync()
   end
 
   defp insert_chunk(review, payload, reference) do

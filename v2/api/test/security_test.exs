@@ -3,6 +3,8 @@ defmodule OneConc.SecurityTest do
 
   @tables ~w(exam_questions exam_attempts exam_answers essays content_reviews ai_usage study_marks knowledge_chunks
              catalog_exam_editais legislative_daily_alerts student_study_profiles user_attempt_telemetry
+             study_time study_cards study_card_reviews tutor_messages
+             exam_agents exam_agent_runs ai_usage_events past_exams lessons lesson_progress
              board_style_profiles autonomous_scout_runs topic_collective_aggregates oban_jobs)
 
   describe "token" do

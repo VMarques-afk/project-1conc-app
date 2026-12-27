@@ -1,0 +1,100 @@
+defmodule OneConc.Workers.CreateLesson do
+  @moduledoc "Escreve uma aula que ainda não existe."
+  use Oban.Worker,
+    queue: :lessons,
+    max_attempts: 1,
+    unique: [
+      period: :infinity,
+      states: [:available, :scheduled, :executing],
+      keys: [:subject_id, :topic, :depth]
+    ]
+
+  require Logger
+  alias OneConc.Catalog.Blueprints
+  alias OneConc.School
+  alias OneConc.School.Writer
+
+  @impl true
+  def timeout(_job), do: :timer.minutes(8)
+
+  @impl true
+  def perform(%{args: %{"subject_id" => id, "topic" => topic, "depth" => depth} = args}) do
+    subject = Blueprints.subject(id)
+    purpose = if args["stock"], do: "aulas_estoque", else: "aulas"
+
+    if School.find(id, topic, depth) do
+      :ok
+    else
+      case Writer.write(subject, topic, depth, purpose) do
+        {:ok, lesson} ->
+          Logger.info("Aula criada: #{subject.name}, #{lesson.title}")
+          :ok
+
+        {:error, reason} ->
+          Logger.warning("Aula não criada (#{subject.name}): #{inspect(reason)}")
+          {:cancel, "aula não criada"}
+      end
+    end
+  end
+end
+
+defmodule OneConc.Workers.StockLessons do
+  @moduledoc "Adianta as próximas aulas da trilha de cada aluno, uma por vez, dentro da verba."
+  use Oban.Worker, queue: :maintenance, max_attempts: 1
+  import Ecto.Query
+  alias OneConc.AI
+  alias OneConc.{Repo, School, Students}
+  alias OneConc.Workers.CreateLesson
+
+  @ahead 3
+
+  @impl true
+  def perform(_job) do
+    %{daily: daily} = Application.fetch_env!(:one_conc, :lesson_stock)
+
+    with true <- AI.configured?() and AI.Spend.background_room?() and today() < daily,
+         %{} = args <- next_missing() do
+      args |> Map.put(:stock, true) |> CreateLesson.new() |> Oban.insert!()
+      :ok
+    else
+      _nothing_to_do -> {:cancel, "nenhuma aula a adiantar"}
+    end
+  end
+
+  defp next_missing do
+    from(p in Students.Profile, where: p.onboarding_completed, order_by: [desc: p.updated_at])
+    |> Repo.all()
+    |> Enum.find_value(fn profile ->
+      trail = School.trail(profile)
+
+      trail.topics
+      |> Enum.filter(&(&1.status == "nova"))
+      |> Enum.take(@ahead)
+      |> Enum.find_value(fn topic ->
+        args = %{
+          subject_id: topic.subject_id,
+          topic: topic.topic,
+          depth: trail.pace.depth
+        }
+
+        # Uma tentativa recente, mesmo com falha, dá a vez para a próxima aula.
+        if School.find(args.subject_id, args.topic, args.depth) == nil and
+             School.last_job(args) == nil,
+           do: args
+      end)
+    end)
+  end
+
+  defp today do
+    midnight = DateTime.new!(Date.utc_today(), ~T[00:00:00.000000])
+    worker = inspect(CreateLesson)
+
+    Repo.aggregate(
+      from(j in Oban.Job,
+        where: j.worker == ^worker and j.inserted_at >= ^midnight,
+        where: fragment("? @> '{\"stock\": true}'", j.args)
+      ),
+      :count
+    )
+  end
+end

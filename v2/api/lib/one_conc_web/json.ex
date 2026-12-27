@@ -9,6 +9,15 @@ defmodule OneConcWeb.Json do
     not_found: {404, "Não encontramos o que você pediu."},
     invalid_state: {409, "Esta prova não está mais nesse estágio. Atualize a página."},
     exam_in_progress: {409, "O Tutor fica pausado enquanto há uma prova em andamento."},
+    tutor_disabled: {503, "O Tutor está desligado por enquanto. Uma versão nova está a caminho."},
+    lesson_unavailable:
+      {503, "Não foi possível preparar esta aula agora. Tente de novo em alguns minutos."},
+    invalid_pdf: {422, "Envie a prova e o gabarito em PDF, com até 5,5 MB no total."},
+    invalid_link: {422, "Use um link https de PDF em um site oficial de banca ou órgão público."},
+    download_failed:
+      {502, "Não consegui baixar o PDF desse link. Baixe no seu computador e envie o arquivo."},
+    rights_required: {422, "Confirme que você pode usar esta prova antes de enviar."},
+    duplicate_exam: {409, "Esta prova já foi enviada."},
     already_reviewed: {409, "Este item já foi revisado."},
     time_is_up: {409, "O tempo da prova acabou."},
     invalid_answer: {422, "Resposta inválida para esta questão."},

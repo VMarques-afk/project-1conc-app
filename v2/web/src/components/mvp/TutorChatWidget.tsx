@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Bot, Loader2, Minimize2, Send, Sparkles, X } from 'lucide-react';
+import { Bot, Loader2, Minimize2, Send, Sparkles, Trash2, X } from 'lucide-react';
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
 import { AREA_CATALOG } from '../../mocks/areas.ts';
 import { api, errorMessage } from '../../services/api.ts';
@@ -15,6 +15,7 @@ interface ChatMessage {
 
 const ROUTE_CONTEXT_HINT: Record<string, string> = {
   '/evolucao': 'Painel de Evolução',
+  '/estudos': 'Página de Estudos',
   '/provas': 'Central de Provas',
   '/editais': 'Editais da Área',
   '/materiais': 'Livro de Estudos',
@@ -24,6 +25,13 @@ const ROUTE_CONTEXT_HINT: Record<string, string> = {
   '/perfil': 'Perfil e Configurações',
 };
 
+const clock = (date: Date) =>
+  date.toLocaleString('pt-BR', {
+    ...(date.toDateString() !== new Date().toDateString() && { day: '2-digit', month: '2-digit' }),
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
 export function TutorChatWidget() {
   const { student } = useStudentSession();
   const location = useLocation();
@@ -32,14 +40,48 @@ export function TutorChatWidget() {
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [isSending, setIsSending] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome',
-      sender: 'tutor',
-      text: `Olá, ${student.name.split(' ')[0]}. Sou seu Tutor IA focado em ${areaMeta.name} (${student.board}). Pergunte sobre qualquer dúvida ou peça um plano rápido de revisão.`,
-      timestamp: 'Agora',
-    },
-  ]);
+  const [isLoading, setIsLoading] = useState(false);
+  const loaded = useRef(false);
+  const listEnd = useRef<HTMLDivElement>(null);
+  const welcome: ChatMessage = {
+    id: 'welcome',
+    sender: 'tutor',
+    text: `Olá, ${student.name.split(' ')[0]}. Sou seu Tutor IA focado em ${areaMeta.name} (${student.board}). Conheço seu plano e seus erros: tire uma dúvida ou pergunte o que revisar.`,
+    timestamp: 'Agora',
+  };
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+
+  // A conversa fica guardada no servidor e volta na primeira vez em que o chat é aberto.
+  useEffect(() => {
+    if (!isOpen || loaded.current) return;
+    loaded.current = true;
+    setIsLoading(true);
+    api
+      .tutorHistory()
+      .then(({ items }) =>
+        setMessages(
+          items.map((m) => ({ ...m, id: `h-${m.id}`, timestamp: clock(new Date(m.insertedAt)) }))
+        )
+      )
+      .catch(() => {
+        loaded.current = false;
+      })
+      .finally(() => setIsLoading(false));
+  }, [isOpen]);
+
+  useEffect(() => {
+    listEnd.current?.scrollIntoView({ block: 'end' });
+  }, [messages, isOpen, isSending]);
+
+  const handleClear = async () => {
+    if (!window.confirm('Apagar toda a conversa com o Tutor?')) return;
+    try {
+      await api.clearTutor();
+      setMessages([]);
+    } catch (error) {
+      window.alert(errorMessage(error));
+    }
+  };
 
   const currentContext =
     ROUTE_CONTEXT_HINT[location.pathname] ??
@@ -47,12 +89,9 @@ export function TutorChatWidget() {
 
   const handleSend = async (promptText?: string) => {
     const content = (promptText ?? draft).trim();
-    if (!content || isSending) return;
+    if (!content || isSending || isLoading) return;
 
-    const now = new Date().toLocaleTimeString('pt-BR', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    const now = clock(new Date());
 
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
@@ -61,7 +100,6 @@ export function TutorChatWidget() {
       timestamp: now,
     };
 
-    const history = messages.slice(-6).map(({ sender, text }) => ({ sender, text }));
     const appendReply = (text: string, sources: string[] = []) =>
       setMessages((prev) => [
         ...prev,
@@ -73,7 +111,7 @@ export function TutorChatWidget() {
     setIsSending(true);
 
     try {
-      const reply = await api.askTutor(content, history, currentContext);
+      const reply = await api.askTutor(content, currentContext);
       appendReply(reply.text, reply.sources);
     } catch (error) {
       appendReply(errorMessage(error));
@@ -122,6 +160,18 @@ export function TutorChatWidget() {
           </div>
         </div>
         <div className="flex items-center gap-1">
+          {messages.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClear}
+              disabled={isSending}
+              className="rounded-lg p-1.5 text-[var(--ink-muted)] transition hover:bg-black/5 hover:text-[var(--ink-primary)] disabled:opacity-50"
+              title="Apagar conversa"
+              aria-label="Apagar conversa"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setIsOpen(false)}
@@ -143,7 +193,7 @@ export function TutorChatWidget() {
 
       {/* Mensagens */}
       <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
-        {messages.map((msg) => (
+        {[welcome, ...messages].map((msg) => (
           <div
             key={msg.id}
             className={`flex flex-col ${msg.sender === 'student' ? 'items-end' : 'items-start'}`}
@@ -165,6 +215,8 @@ export function TutorChatWidget() {
             <span className="mt-1 text-[10px] text-[var(--ink-muted)]">{msg.timestamp}</span>
           </div>
         ))}
+        {isLoading && <p className="text-xs text-[var(--ink-muted)]">Carregando a conversa...</p>}
+        <div ref={listEnd} />
       </div>
 
       {/* Sugestões rápidas */}

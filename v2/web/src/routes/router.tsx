@@ -14,6 +14,11 @@ import { OnboardingWizardPage } from '../pages/onboarding/OnboardingWizardPage.t
 import { ExamRunnerPage } from '../pages/exam/ExamRunnerPage.tsx';
 import { ExamResultPage } from '../pages/exam/ExamResultPage.tsx';
 import { EvolutionDashboardPage } from '../pages/app/EvolutionDashboardPage.tsx';
+import { StudyPage } from '../pages/app/StudyPage.tsx';
+import { TrailPage } from '../pages/app/TrailPage.tsx';
+import { LessonPage } from '../pages/app/LessonPage.tsx';
+import { AdminAgentsPage } from '../pages/app/AdminAgentsPage.tsx';
+import { AdminPastExamsPage } from '../pages/app/AdminPastExamsPage.tsx';
 import { ExamsListPage } from '../pages/app/ExamsListPage.tsx';
 import { EditaisPage } from '../pages/app/EditaisPage.tsx';
 import { MaterialsPage } from '../pages/app/MaterialsPage.tsx';
@@ -87,6 +92,26 @@ export const appRouter = createBrowserRouter([
           {
             path: '/evolucao',
             element: <EvolutionDashboardPage />,
+          },
+          {
+            path: '/estudos',
+            element: <StudyPage />,
+          },
+          {
+            path: '/estudos/trilha',
+            element: <TrailPage />,
+          },
+          {
+            path: '/estudos/aula',
+            element: <LessonPage />,
+          },
+          {
+            path: '/admin/agentes',
+            element: <AdminAgentsPage />,
+          },
+          {
+            path: '/admin/provas-antigas',
+            element: <AdminPastExamsPage />,
           },
           {
             path: '/dashboard',

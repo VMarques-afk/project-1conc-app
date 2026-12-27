@@ -126,6 +126,7 @@ export interface StudentProfile {
   streakDays: number;
   integrityScore: number;
   isAdmin: boolean;
+  tutorEnabled: boolean;
   completedMaterialIds: string[];
   reviewedErrorIds: string[];
   penalties: AbandonmentPenaltyRecord[];
@@ -177,6 +178,85 @@ export interface LiveEditalItem {
   requirementsSummary: string | null;
   keySubjects: string[];
   discoveredAt: string;
+}
+
+export interface StudySubject {
+  id: string;
+  name: string;
+  weightPercent: number;
+  /** 0 a 1; `null` enquanto não houver respostas. */
+  mastery: number | null;
+  retention: number | null;
+  stabilityDays: number | null;
+  needsReview: boolean;
+  answeredCount: number;
+  cards: { total: number; due: number; learned: number };
+}
+
+export interface TutorMessage {
+  id: number;
+  sender: 'tutor' | 'student';
+  text: string;
+  sources: string[];
+  insertedAt: string;
+}
+
+export interface StudyBlock {
+  subjectId: string;
+  subjectName: string;
+  topic: string;
+  /** Tópico escolhido porque o aluno errou questões ou cards dele. */
+  weak: boolean;
+  minutes: number;
+  steps: { theory: number; questions: number; review: number };
+}
+
+export interface StudyOverview {
+  today: string;
+  contest: Pick<ContestExam, 'id' | 'organ' | 'role' | 'board'> | null;
+  contests: Array<Pick<ContestExam, 'id' | 'organ' | 'role' | 'board'> & { area: StudyArea }>;
+  examDate: string | null;
+  daysLeft: number | null;
+  dailyMinutes: number;
+  phase: { id: string; label: string; summary: string; tips: string[] };
+  subjects: StudySubject[];
+  week: Array<{ date: string; blocks: StudyBlock[] }>;
+  nextExam: { slotId: string; title: string; date: string; days: number };
+  history: Array<{
+    id: string;
+    title: string;
+    finishedAt: string;
+    scorePercent: number;
+    correctCount: number;
+    questionCount: number;
+  }>;
+  time: {
+    days: Array<{ date: string; seconds: number }>;
+    today: Array<{ subjectId: string; seconds: number }>;
+  };
+  corrections: Array<ReviewCard & { subjectId: string }>;
+}
+
+export interface StudyCard {
+  id: string;
+  subjectId: string;
+  topic: string;
+  kind: 'conceito' | 'regra' | 'pegadinha' | 'macete';
+  front: string;
+  back: string;
+  origin: 'acervo' | 'ia';
+  sourceReferences: string[];
+  box: number;
+}
+
+export interface ContestExam {
+  id: string;
+  organ: string;
+  role: string;
+  status: 'aberto' | 'previsto';
+  board: ExamBoard;
+  questionCount: number;
+  durationMinutes: number;
 }
 
 export interface LiveJournalItem {

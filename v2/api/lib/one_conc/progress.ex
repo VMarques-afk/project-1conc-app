@@ -63,6 +63,35 @@ defmodule OneConc.Progress do
     }
   end
 
+  @doc "Situação de cada disciplina do plano de estudos e os erros a corrigir."
+  def study(profile, subjects) do
+    # O plano pode juntar disciplinas de áreas diferentes, então busca por disciplina.
+    blueprint = %{
+      id: "plano",
+      board: profile.board,
+      penalty_factor: Blueprints.for_area(profile.area, profile.board).penalty_factor,
+      subjects: subjects
+    }
+
+    attempts =
+      from(t in Telemetry, where: t.subject_id in ^Enum.map(subjects, & &1.id))
+      |> attempts_of(profile.user_id)
+      |> Enum.map(&%{&1 | blueprint_id: "plano"})
+
+    calibration = calibration(Enum.map(Blueprints.areas(), &"area-#{&1}"))
+    now = System.system_time(:millisecond)
+
+    %{
+      states: Decision.evaluate(blueprint, attempts, 6, now, calibration).subject_states,
+      corrections:
+        blueprint
+        |> ReviewCards.build(attempts, 40, now, calibration)
+        |> Enum.filter(&(&1.category in ["error_recovery", "strategic_blank"]))
+        |> Enum.take(8)
+        |> with_questions()
+    }
+  end
+
   defp blueprint(profile) do
     profile.area
     |> Blueprints.for_area(profile.board)
@@ -70,8 +99,12 @@ defmodule OneConc.Progress do
   end
 
   defp attempts(user_id, blueprint_id) do
-    from(t in Telemetry,
-      where: t.user_id == ^user_id and t.blueprint_id == ^blueprint_id,
+    attempts_of(from(t in Telemetry, where: t.blueprint_id == ^blueprint_id), user_id)
+  end
+
+  defp attempts_of(query, user_id) do
+    from(t in query,
+      where: t.user_id == ^user_id,
       order_by: [desc: t.attempted_at_ms],
       limit: @history_limit
     )
@@ -87,10 +120,10 @@ defmodule OneConc.Progress do
   end
 
   # Só usa tópicos com amostra mínima, para não expor nem superestimar poucos alunos.
-  defp calibration(blueprint_id) do
+  defp calibration(blueprint_ids) do
     query =
       from a in "topic_collective_aggregates",
-        where: a.blueprint_id == ^blueprint_id and a.answered_attempts >= 5,
+        where: a.blueprint_id in ^List.wrap(blueprint_ids) and a.answered_attempts >= 5,
         select: %{
           subject_id: a.subject_id,
           topic: a.topic,

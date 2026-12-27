@@ -13,12 +13,23 @@ Navegador (React na Vercel) → API Elixir/Phoenix (AWS São Paulo) → Supabase
 | `web/` | Interface React |
 | `infra/` | Terraform da AWS |
 
+## Banco de questões
+
+As provas saem do banco de questões. A API o abastece em segundo plano, a partir do acervo
+(`knowledge_chunks`), em lotes de 10 conferidos por um segundo modelo. A meta por disciplina e o
+limite diário ficam em `question_stock`, em `api/config/config.exs`. Cada concurso publicado em
+`catalog_exam_editais` vira uma prova, com as disciplinas e os pesos de `blueprint_json`.
+
 ## O que mudou em relação ao projeto atual
 
 - **Provas no servidor.** Montagem, cronômetro, nota e penalidade são da API. O gabarito só chega ao navegador depois da entrega. Recarregar a página continua a prova.
 - **Motor adaptativo em uso.** As mesmas fórmulas foram portadas para Elixir e comparadas com o motor em TypeScript em 30 cenários. O painel, o treino orientativo e o caderno de erros usam esse resultado.
 - **IA conferida.** Cada questão gerada é resolvida uma segunda vez sem ver o gabarito; se a resposta divergir, é descartada. Redação sem nota válida mostra erro em vez de nota inventada. Há limite diário de uso por aluno.
-- **Tutor com fontes.** Responde consultando o acervo e mostra o que consultou. Fica bloqueado durante provas.
+- **Agentes exclusivos.** O Cérebro define prioridades, o Gerente cria um agente para cada concurso publicado, divide a verba diária e pausa quem produz mal. Cada agente segue as regras do próprio edital e banca, e as questões dele só entram na prova daquele concurso. Painel em `/admin/agentes`.
+- **Escola.** Trilha pelo edital com aulas em passos, mini tarefas, desafio final e revisões. A profundidade depende dos dias até a prova e dos minutos por dia.
+- **Provas antigas.** O administrador envia prova e gabarito oficiais em `/admin/provas-antigas`; as questões passam por aprovação e alimentam as provas, os agentes e as tendências do que costuma cair.
+- **Controle de gasto.** Cada pedido à IA é registrado com autor, finalidade e tokens. Tetos em `config.exs` (`agents`, `question_stock`, `lesson_stock`); preços por modelo em `ai_prices`.
+- **Tutor com fontes (desligado).** Responde consultando o acervo e fica bloqueado durante provas. Volta com `tutor_enabled: true`.
 - **Leis e editais com revisão.** A tarefa automática só prepara rascunhos. Nada é publicado, e nenhuma lei é desativada, sem aprovação na página `/admin`.
 - **Banco fechado.** O navegador não acessa tabelas; só a API acessa.
 - **Sessão e erros.** O login se renova sozinho e falhas ao salvar aparecem na tela. Marcações de estudo ficam na conta, não no aparelho.

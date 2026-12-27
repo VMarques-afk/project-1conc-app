@@ -1,21 +1,32 @@
 defmodule OneConc.AI.QuestionGenerator do
   @moduledoc """
-  Elabora questões e só aceita as que passam por duas barreiras:
+  Elabora questões e só aceita as que passam pelas barreiras:
 
     1. estrutura válida (formato, alternativas distintas e gabarito existente);
-    2. conferência cega: a IA resolve a questão sem ver o gabarito e precisa chegar à
+    2. nas provas de concurso, as regras do agente exclusivo (`OneConc.Agents.Rules`);
+    3. conferência cega: a IA resolve a questão sem ver o gabarito e precisa chegar à
        mesma resposta, sem apontar ambiguidade.
 
   Isso reduz erros, mas não substitui revisão humana. Por isso a questão entra como
   `verificada_auto`, e só um administrador a torna `aprovada`.
   """
+  import Ecto.Query, only: [dynamic: 2, from: 2]
   require Logger
+  alias OneConc.Agents.{Manager, Rules}
   alias OneConc.AI
   alias OneConc.Content.Knowledge
   alias OneConc.Exams.Question
   alias OneConc.Repo
 
-  @batch 6
+  @batch 10
+  @question_fields %{
+    topic: :string,
+    statement: :string,
+    options: {:list, %{id: :string, text: :string}},
+    correctOptionId: :string,
+    commentary: :string,
+    sources: {:list, :integer}
+  }
 
   @directives %{
     "rebuild_foundations" =>
@@ -29,33 +40,100 @@ defmodule OneConc.AI.QuestionGenerator do
     "advance_complexity" => "Aumente a complexidade com casos práticos e combinação de regras."
   }
 
-  @doc "Gera até `target.count` questões e devolve as que foram gravadas."
+  @doc """
+  Gera até `target.count` questões e devolve as que foram gravadas. O contexto traz `board`,
+  `question_format`, `purpose` e, nas provas de concurso, o `agent` que assina as questões.
+  """
   def generate(target, attempt) do
+    agent = attempt[:agent]
+    meta = [purpose: attempt[:purpose] || "questoes", agent_id: agent && agent.id]
     count = min(target.count, @batch)
-    subject = OneConc.Catalog.Blueprints.subject(attempt.area, target.subject_id)
-    topics = if target.topic, do: [target.topic], else: subject.syllabus_topics
-    sources = Knowledge.search(subject.name, Enum.join(topics, " "), 5)
+    subject = OneConc.Catalog.Blueprints.subject(target.subject_id)
+
+    topics =
+      if target.topic,
+        do: [target.topic],
+        else: (agent && Rules.topics(agent.rules, subject.id)) || subject.syllabus_topics
+
+    sources = Knowledge.search(subject.name, Enum.join(topics, " "), 5, meta)
 
     with {:ok, %{"questions" => raw}, model} when is_list(raw) <-
            AI.json([%{text: prompt(target, subject, topics, sources, attempt, count)}],
              temperature: 0.6,
-             timeout: 60_000
+             schema: AI.list_schema(:questions, @question_fields),
+             timeout: 50_000,
+             purpose: meta[:purpose],
+             agent_id: meta[:agent_id],
+             models: Application.fetch_env!(:one_conc, :ai_question_models)
            ) do
-      drafts =
+      {drafts, invalid} =
         raw
         |> Enum.take(count)
         |> Enum.map(&build(&1, target, subject, topics, sources, attempt, model))
-        |> Enum.filter(& &1.valid?)
+        |> Enum.split_with(& &1.valid?)
 
-      with {:ok, approved} <- verify(drafts), do: {:ok, insert_new(approved)}
+      if invalid != [],
+        do:
+          Logger.info(
+            "Estrutura inválida em #{length(invalid)} de #{length(raw)} questões: " <>
+              inspect(invalid |> Enum.flat_map(& &1.errors) |> Enum.uniq())
+          )
+
+      obedient = follow_rules(drafts, agent, subject.id)
+
+      with {:ok, approved} <- verify(obedient, meta) do
+        if agent, do: Manager.record_run(agent.id, subject.id, length(raw), length(approved))
+        {:ok, insert_new(approved)}
+      end
     else
-      {:ok, _unexpected, _model} -> {:error, :invalid_ai_response}
-      error -> error
+      {:ok, unexpected, model} ->
+        Logger.warning(
+          "Formato inesperado de #{model}: #{inspect(unexpected, printable_limit: 120, limit: 3)}"
+        )
+
+        {:error, :invalid_ai_response}
+
+      error ->
+        error
     end
   end
 
+  defp follow_rules(drafts, nil, _subject_id), do: drafts
+
+  defp follow_rules(drafts, agent, subject_id) do
+    existing = existing_statements(agent, subject_id)
+
+    {kept, _statements} =
+      Enum.reduce(drafts, {[], existing}, fn draft, {kept, statements} ->
+        question = Ecto.Changeset.apply_changes(draft)
+
+        case Rules.violations(question, agent.rules, statements) do
+          [] ->
+            {[draft | kept], [question.statement | statements]}
+
+          reasons ->
+            Logger.info("#{agent.name} descartou uma questão: #{Enum.join(reasons, ", ")}")
+            {kept, statements}
+        end
+      end)
+
+    Enum.reverse(kept)
+  end
+
+  defp existing_statements(agent, subject_id) do
+    Repo.all(
+      from q in Question,
+        where:
+          q.subject_id == ^subject_id and (q.agent_id == ^agent.id or q.origin == "prova_real"),
+        order_by: [desc: q.created_at],
+        limit: 400,
+        select: q.statement
+    )
+  end
+
   defp build(raw, target, subject, topics, sources, attempt, model) when is_map(raw) do
-    topic = if raw["topic"] in topics, do: raw["topic"], else: hd(topics)
+    # Para um agente, tópico fora do edital é motivo de descarte, não de correção.
+    topic = if raw["topic"] in topics or attempt[:agent], do: raw["topic"], else: hd(topics)
     {options, correct} = arrange(attempt.question_format, raw["options"], raw["correctOptionId"])
 
     used =
@@ -78,11 +156,12 @@ defmodule OneConc.AI.QuestionGenerator do
       official_commentary: raw["commentary"],
       origin: "ia",
       review_status: "verificada_auto",
-      area: attempt.area,
+      area: subject.area,
       subject_id: subject.id,
       difficulty_b: target.difficulty_b,
       source_references: Enum.uniq(used),
-      source_model: model
+      source_model: model,
+      agent_id: attempt[:agent] && attempt[:agent].id
     })
   end
 
@@ -106,16 +185,22 @@ defmodule OneConc.AI.QuestionGenerator do
 
   defp arrange(_format, _options, correct), do: {[], correct}
 
-  defp verify([]), do: {:ok, []}
+  defp verify([], _meta), do: {:ok, []}
 
-  defp verify(drafts) do
+  defp verify(drafts, meta) do
     questions = Enum.map(drafts, &Ecto.Changeset.apply_changes/1)
     models = Application.fetch_env!(:one_conc, :ai_verifier_models)
 
     with {:ok, %{"answers" => answers}, _model} when is_list(answers) <-
            AI.json([%{text: verification_prompt(questions)}],
              temperature: 0.0,
-             timeout: 60_000,
+             schema:
+               AI.list_schema(:answers, %{number: :integer, answer: :string, ambiguous: :boolean}),
+             timeout: 50_000,
+             # Sem raciocínio alto, a conferência erra cerca de 1 em cada 9 questões.
+             thinking: "high",
+             purpose: meta[:purpose],
+             agent_id: meta[:agent_id],
              models: models
            ) do
       by_number = for %{"number" => n} = answer <- answers, into: %{}, do: {n, answer}
@@ -160,23 +245,59 @@ defmodule OneConc.AI.QuestionGenerator do
     Dificuldade: #{OneConc.Engine.Irt.level(target.difficulty_b)}. #{Map.fetch!(@directives, target.directive)}
 
     #{format_rules(attempt.question_format)}
+    #{if attempt[:agent], do: Rules.prompt(attempt[:agent].rules, subject.id)}
 
     Regras:
     - Uma única resposta correta, sem ambiguidade e conforme a legislação vigente.
     - Não invente lei, súmula, artigo ou decisão. Na dúvida, cobre outro ponto.
     - Em "commentary", justifique o gabarito e explique a pegadinha.
-    - Em "sources", informe os números das fontes abaixo que você usou (lista vazia se nenhuma).
+    - Baseie-se nas fontes abaixo sempre que elas tratarem do tópico.
+    - Em "sources", informe os números das fontes que você usou (lista vazia se nenhuma).
+    #{avoid(subject, topics, attempt)}
 
     FONTES:
     #{sources |> Enum.with_index(1) |> Enum.map_join("\n", fn {s, i} -> "[#{i}] #{s.source_reference}: #{s.content_excerpt}" end)}
     """
   end
 
+  # Sem isto, lotes seguidos do mesmo tópico repetem as mesmas ideias.
+  defp avoid(subject, topics, attempt) do
+    owner =
+      if attempt[:agent],
+        do: dynamic([q], q.agent_id == ^attempt[:agent].id),
+        else: dynamic([q], is_nil(q.agent_id))
+
+    statements =
+      Repo.all(
+        from q in Question,
+          where: ^owner,
+          where:
+            q.subject_id == ^subject.id and q.topic_tag in ^topics and
+              q.question_format == ^attempt.question_format,
+          order_by: [desc: q.created_at],
+          limit: 15,
+          select: q.statement
+      )
+
+    if statements != [],
+      do:
+        "- Não repita a ideia destas questões que já existem:\n" <>
+          Enum.map_join(statements, "\n", &"  * #{String.slice(&1, 0, 180)}")
+  end
+
   defp format_rules("true_false_penalty") do
     """
-    Formato: item de julgamento Certo ou Errado, com equilíbrio entre os dois.
+    Formato: item de julgamento Certo ou Errado, com equilíbrio entre os dois ("options" vazia).
     Responda só com este JSON:
     {"questions":[{"topic":"...","statement":"afirmação a julgar","correctOptionId":"C","commentary":"...","sources":[1]}]}
+    """
+  end
+
+  defp format_rules("multiple_choice_4") do
+    """
+    Formato: múltipla escolha com 4 alternativas.
+    Responda só com este JSON:
+    {"questions":[{"topic":"...","statement":"...","options":[{"id":"A","text":"..."},{"id":"B","text":"..."},{"id":"C","text":"..."},{"id":"D","text":"..."}],"correctOptionId":"B","commentary":"...","sources":[1]}]}
     """
   end
 

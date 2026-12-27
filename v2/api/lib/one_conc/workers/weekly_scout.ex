@@ -94,7 +94,11 @@ defmodule OneConc.Workers.WeeklyScout do
   end
 
   defp extract(kind, label, text) do
-    case AI.json([%{text: prompt(kind, label, text)}], temperature: 0.1, timeout: 60_000) do
+    case AI.json([%{text: prompt(kind, label, text)}],
+           temperature: 0.1,
+           timeout: 60_000,
+           purpose: "editais"
+         ) do
       {:ok, %{"items" => items}, _model} when is_list(items) ->
         {:ok, Enum.filter(items, &is_map/1)}
 

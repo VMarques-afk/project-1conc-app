@@ -20,6 +20,9 @@ defmodule OneConc.Catalog do
     "ti" => ~r/tecnologia|digital|dados|lgpd|ciber|internet|inteligência artificial|software/iu
   }
 
+  def area_of_track(track),
+    do: Enum.find_value(@tracks, "direito", fn {area, tracks} -> if track in tracks, do: area end)
+
   def tracks, do: @tracks |> Map.values() |> List.flatten()
 
   def editais(area) do

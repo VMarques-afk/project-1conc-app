@@ -14,12 +14,17 @@ defmodule OneConc.Workers.PrepareExam do
   use Oban.Worker, queue: :exams, max_attempts: 2, unique: [period: 300, keys: [:attempt_id]]
   require Logger
   alias OneConc.AI.{QuestionGenerator, Quota}
-  alias OneConc.{Exams, Repo, Students}
+  alias OneConc.{Agents, Exams, Repo, Students}
 
   @max_rounds 2
+  # O aluno está esperando: melhor completar com o banco do que insistir por minutos.
+  @round_timeout :timer.seconds(80)
+  @retry_window_ms 40_000
+  # Um pedido custa o mesmo com uma ou cinco questões, e as que sobram ficam no banco.
+  @min_batch 5
 
   @impl true
-  def timeout(_job), do: :timer.minutes(8)
+  def timeout(_job), do: :timer.minutes(4)
 
   @impl true
   def perform(%{args: %{"attempt_id" => id}}) do
@@ -44,11 +49,14 @@ defmodule OneConc.Workers.PrepareExam do
         :ok
 
       {_questions, missing} ->
+        started = System.monotonic_time(:millisecond)
+        agent = Agents.for_slot(attempt.slot_id)
+
         results =
           missing
-          |> Task.async_stream(&generate(&1, attempt),
-            max_concurrency: 3,
-            timeout: :timer.minutes(3),
+          |> Task.async_stream(&generate(&1, attempt, agent),
+            max_concurrency: 8,
+            timeout: @round_timeout,
             on_timeout: :kill_task
           )
           |> Enum.map(fn
@@ -59,14 +67,25 @@ defmodule OneConc.Workers.PrepareExam do
         for {:error, reason} <- results,
             do: Logger.warning("Questões não geradas: #{inspect(reason)}")
 
-        # Insistir só vale a pena se alguma geração funcionou.
-        if Enum.any?(results, &match?({:ok, [_ | _]}, &1)),
+        quick? = System.monotonic_time(:millisecond) - started < @retry_window_ms
+
+        # Insistir só vale a pena se foi rápido e alguma geração funcionou.
+        if quick? and Enum.any?(results, &match?({:ok, [_ | _]}, &1)),
           do: generate_missing(attempt, profile, rounds - 1)
     end
   end
 
-  defp generate(target, attempt) do
-    with :ok <- Quota.consume(attempt.user_id, :exam),
-         do: QuestionGenerator.generate(target, attempt)
+  # Agente pausado não trabalha: a prova é completada com o banco geral.
+  defp generate(_target, _attempt, %{status: "pausado"}), do: {:error, :agent_paused}
+
+  defp generate(target, attempt, agent) do
+    with :ok <- Quota.consume(attempt.user_id, :exam) do
+      QuestionGenerator.generate(%{target | count: max(target.count, @min_batch)}, %{
+        board: attempt.board,
+        question_format: attempt.question_format,
+        agent: agent,
+        purpose: "provas"
+      })
+    end
   end
 end

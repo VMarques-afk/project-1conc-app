@@ -15,6 +15,8 @@ defmodule OneConc.Exams do
   # Tolerância para a última resposta que estava em trânsito quando o tempo acabou.
   @grace_seconds 15
   @minimum_questions 5
+  # Parte da prova que pode mudar de disciplina para abrir na hora.
+  @max_swapped 0.3
   @max_time_per_question_ms 60 * 60 * 1000
 
   # --- Preparação -------------------------------------------------------------------------
@@ -43,7 +45,7 @@ defmodule OneConc.Exams do
       struct!(
         Attempt,
         slot
-        |> Map.delete(:id)
+        |> Map.drop([:id, :subjects, :organ, :role])
         |> Map.merge(%{user_id: profile.user_id, slot_id: slot.id, status: "preparando"})
       )
 
@@ -75,9 +77,18 @@ defmodule OneConc.Exams do
       {questions, []} ->
         attach(attempt, questions)
 
-      {_questions, _missing} ->
-        %{attempt_id: attempt.id} |> PrepareExam.new() |> Oban.insert!()
-        attempt
+      {questions, missing} ->
+        # Se falta pouco, completa com outras disciplinas da prova em vez de fazer o aluno esperar.
+        gap = missing |> Enum.map(& &1.count) |> Enum.sum()
+        completed = Assembly.fill(questions, attempt, Assembly.scope(slot), repeat: false)
+
+        if gap <= attempt.question_count * @max_swapped and
+             length(completed) == attempt.question_count do
+          attach(attempt, completed)
+        else
+          %{attempt_id: attempt.id} |> PrepareExam.new() |> Oban.insert!()
+          attempt
+        end
     end
   end
 
@@ -93,9 +104,11 @@ defmodule OneConc.Exams do
 
   @doc "Fecha a preparação com o melhor conjunto disponível, ou marca a falha para o aluno."
   def finish_preparation(attempt, questions) do
+    {:ok, slot} = Slots.fetch(attempt.slot_id, attempt.area, attempt.board)
+
     Repo.transaction(fn ->
       attempt = lock(attempt.id)
-      questions = Assembly.fill(questions, attempt)
+      questions = Assembly.fill(questions, attempt, Assembly.scope(slot), repeat: true)
 
       cond do
         attempt.status != "preparando" ->
@@ -389,7 +402,8 @@ defmodule OneConc.Exams do
 
     %{
       question_id: question.id,
-      blueprint_id: "area-#{attempt.area}",
+      # Em prova de concurso, cada questão conta para a área a que pertence.
+      blueprint_id: "area-#{question.area || attempt.area}",
       subject_id: question.subject_id,
       topic: question.topic_tag,
       keywords: [question.topic_tag],

@@ -1,6 +1,7 @@
 defmodule OneConc.Exams.Slots do
   @moduledoc "Provas disponíveis para cada aluno, conforme área e banca."
   alias OneConc.Catalog.Blueprints
+  alias OneConc.Exams.Contests
 
   @labels %{
     "direito" => "Direito & Tribunais",
@@ -40,6 +41,8 @@ defmodule OneConc.Exams.Slots do
       })
     end)
   end
+
+  def fetch("concurso-" <> _slug = slot_id, _area, _board), do: Contests.fetch(slot_id)
 
   def fetch(slot_id, area, board) do
     case Enum.find(list(area, board), &(&1.id == slot_id)) do

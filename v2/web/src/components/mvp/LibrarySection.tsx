@@ -4,7 +4,7 @@ import { useApi } from '../../hooks.ts';
 import type { LibraryItem } from '../../types/mvp.ts';
 import { ApiErrorNotice } from './ApiErrorNotice.tsx';
 
-/** Leis e conteúdos vigentes do acervo, os mesmos que o Tutor consulta. */
+/** Leis e conteúdos vigentes do acervo, os mesmos que baseiam aulas e questões. */
 export function LibrarySection({ query }: { query: string }) {
   const { data, error, reload } = useApi(api.library);
 
@@ -27,7 +27,7 @@ export function LibrarySection({ query }: { query: string }) {
       <div>
         <h2 className="text-lg font-bold text-[var(--ink-primary)]">Legislação e acervo vigente</h2>
         <p className="text-xs text-[var(--ink-secondary)]">
-          Conteúdo com fonte identificada. É a mesma base que o Tutor consulta.
+          Conteúdo com fonte identificada. É a mesma base das aulas e das questões.
         </p>
       </div>
       {groups.map(([subject, items]) => (
