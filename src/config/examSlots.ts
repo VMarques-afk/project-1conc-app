@@ -113,6 +113,25 @@ export function getExamSlotById(
   const exact = slots.find((s) => s.id === examId);
   if (exact) return exact;
 
+  // Provas específicas por concurso (vindas de catalog_exam_editais)
+  if (examId.startsWith('concurso-')) {
+    const slug = examId.replace(/^concurso-/, '');
+    const readableName = slug
+      .replace(/-/g, ' ')
+      .replace(/\b\w/g, (ch) => ch.toUpperCase());
+    return {
+      id: examId,
+      title: `Simulado Oficial — ${readableName}`,
+      subtitle: 'Montada com as disciplinas e exigências oficiais deste concurso (peso 2×).',
+      area,
+      board: studentBoard ?? DEFAULT_BOARD_BY_AREA[area],
+      durationMinutes: 40,
+      questionCount: 20,
+      examKind: 'avaliativa_real',
+      weightMultiplier: 2,
+    };
+  }
+
   // Compatibilidade com links antigos de /prova/:id
   if (examId.startsWith('diagnostico')) return slots.find((s) => s.examKind === 'diagnostico');
   if (examId.startsWith('nao-oficial')) return slots.find((s) => s.examKind === 'nao_oficial');

@@ -63,6 +63,26 @@ export function AppLayout() {
     areaExams.find((e) => e.examKind === 'avaliativa_real') ?? areaExams[0];
 
   const navMenus: NavMenuConfig[] = [
+  {
+      id: 'estudos',
+      label: 'Estudos',
+      basePath: '/estudos',
+      icon: BookOpen,
+      windowTitle: 'Plano de Estudos & Cards',
+      windowSubtitle: 'Ritmo pela data da prova e revisão espaçada',
+      items: [
+        {
+          label: 'Plano Diário & Cards',
+          description: 'Distribuição automática de tempo e flashcards.',
+          to: '/estudos',
+        },
+        {
+          label: 'Livro de Estudos',
+          description: 'Matérias da base até os temas avançados.',
+          to: '/materiais',
+        },
+      ],
+    },
     {
       id: 'provas',
       label: 'Provas',

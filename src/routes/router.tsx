@@ -21,6 +21,7 @@ import { AreaJournalPage } from '../pages/app/AreaJournalPage.tsx';
 import { ErrorNotebookPage } from '../pages/app/ErrorNotebookPage.tsx';
 import { EssayStudioPage } from '../pages/app/EssayStudioPage.tsx';
 import { ProfileSettingsPage } from '../pages/app/ProfileSettingsPage.tsx';
+import { StudyPage } from '../pages/app/StudyPage.tsx';
 
 /**
  * Roteamento principal com 3 Layouts Estritamente Isolados:
@@ -122,6 +123,10 @@ export const appRouter = createBrowserRouter([
           {
             path: '/perfil',
             element: <ProfileSettingsPage />,
+          },
+          {
+            path: '/estudos',
+            element: <StudyPage />,
           },
         ],
       },

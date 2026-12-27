@@ -1,9 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Bot, Loader2, Minimize2, Send, Sparkles, X } from 'lucide-react';
+import { Bot, Loader2, Minimize2, Send, Sparkles, Trash2, X } from 'lucide-react';
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
 import { AREA_CATALOG } from '../../mocks/areas.ts';
 import { invokeGeminiSecure } from '../../services/geminiGatewayClient.ts';
+import {
+  clearTutorHistory,
+  fetchTutorHistory,
+  saveTutorMessage,
+  searchLiveRagContext,
+} from '../../services/tutorMemoryService.ts';
 
 const TUTOR_MODELS = [
   'gemini-3.8-flash',
@@ -20,6 +26,7 @@ interface ChatMessage {
 
 const ROUTE_CONTEXT_HINT: Record<string, string> = {
   '/evolucao': 'Painel de Evolução',
+  '/estudos': 'Plano de Estudos & Cards',
   '/provas': 'Central de Provas',
   '/editais': 'Editais da Área',
   '/materiais': 'Livro de Estudos',
@@ -47,21 +54,47 @@ export function TutorChatWidget() {
   const location = useLocation();
   const areaMeta = AREA_CATALOG[student.area];
 
+  const welcomeMsg: ChatMessage = {
+    id: 'welcome',
+    sender: 'tutor',
+    text: `Olá, ${student.name.split(' ')[0]}. Sou seu Tutor IA focado em ${areaMeta.name} (${student.board}). Pergunte sobre leis, matérias ou peça um plano rápido de revisão.`,
+    timestamp: 'Agora',
+  };
+
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [isSending, setIsSending] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome',
-      sender: 'tutor',
-      text: `Olá, ${student.name.split(' ')[0]}. Sou seu Tutor IA focado em ${areaMeta.name} (${student.board}). Pergunte sobre qualquer dúvida ou peça um plano rápido de revisão.`,
-      timestamp: 'Agora',
-    },
-  ]);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([welcomeMsg]);
+
+  useEffect(() => {
+    if (!isOpen || historyLoaded || !student.userId) return;
+    setHistoryLoaded(true);
+    void fetchTutorHistory(30).then((rows) => {
+      if (rows.length > 0) {
+        setMessages(
+          rows.map((r) => ({
+            id: r.id,
+            sender: r.role,
+            text: r.content,
+            timestamp: new Date(r.createdAt).toLocaleTimeString('pt-BR', {
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+          }))
+        );
+      }
+    });
+  }, [historyLoaded, isOpen, student.userId]);
 
   const currentContext =
     ROUTE_CONTEXT_HINT[location.pathname] ??
     (location.pathname.includes('/resultado') ? 'Análise de Resultado' : 'Ambiente de Estudos');
+
+  const handleClear = () => {
+    void clearTutorHistory();
+    setMessages([welcomeMsg]);
+  };
 
   const handleSend = async (promptText?: string) => {
     const content = (promptText ?? draft).trim();
@@ -79,7 +112,7 @@ export function TutorChatWidget() {
       timestamp: now,
     };
 
-    const recentHistory = [...messages.slice(-5), userMsg]
+    const recentHistory = [...messages.slice(-7), userMsg]
       .map((m) => `${m.sender === 'student' ? 'Aluno' : 'Tutor'}: ${m.text}`)
       .join('\n');
 
@@ -90,8 +123,21 @@ export function TutorChatWidget() {
     setMessages((prev) => [...prev, userMsg]);
     setDraft('');
     setIsSending(true);
+    void saveTutorMessage('student', content, currentContext);
 
     try {
+      // Consulta RAG em tempo real (leis oficiais + biblioteca aberta do Supabase)
+      const ragHits = await searchLiveRagContext(content, '', 3);
+      const ragBlock =
+        ragHits.length > 0
+          ? [
+              'FONTES OFICIAIS RECUPERADAS DO ACERVO (priorize estas referências):',
+              ...ragHits.map(
+                (h) => `- [${h.sourceReference}]: ${h.contentExcerpt.slice(0, 450)}`
+              ),
+            ].join('\n')
+          : '';
+
       const systemPrompt = [
         'Você é o Tutor IA do 1Conc, um professor direto, acolhedor e objetivo em português do Brasil.',
         `Aluno: ${student.name} | Área: ${areaMeta.name} | Concurso-alvo: ${student.targetConcurso} | Banca: ${student.board} | Nível: ${student.level}.`,
@@ -102,7 +148,8 @@ export function TutorChatWidget() {
         recentGaps.length > 0
           ? `Lacunas recentes em provas: ${recentGaps.join('; ')}.`
           : '',
-        'Regras: responda em até 5 linhas ou tópicos curtos, sem jargões técnicos do sistema, sem mencionar código/banco de dados/API.',
+        ragBlock,
+        'Regras: responda em até 5 linhas ou tópicos curtos, cite a lei/fonte quando vier do acervo, sem mencionar código/banco/API.',
         'Histórico recente:',
         recentHistory,
         'Responda à última mensagem do aluno:',
@@ -113,7 +160,7 @@ export function TutorChatWidget() {
       const result = await invokeGeminiSecure({
         parts: [{ text: systemPrompt }],
         models: TUTOR_MODELS,
-        temperature: 0.45,
+        temperature: 0.4,
         responseMimeType: 'text/plain',
         timeoutMs: 25000,
       });
@@ -131,6 +178,7 @@ export function TutorChatWidget() {
           }),
         },
       ]);
+      void saveTutorMessage('tutor', replyText, currentContext);
     } catch {
       setMessages((prev) => [
         ...prev,
@@ -172,38 +220,44 @@ export function TutorChatWidget() {
 
   return (
     <aside
-      aria-label="Mini Chat Tutor IA"
-      className="animate-fade-slide fixed bottom-5 right-5 z-40 flex h-[470px] w-[360px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-2xl shadow-black/10"
+      aria-label="Tutor IA"
+      className="animate-fade-slide fixed bottom-5 right-5 z-40 flex h-[500px] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-2xl shadow-black/15"
     >
-      {/* Cabeçalho */}
+      {/* Header */}
       <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-4 py-3">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--accent)] text-white">
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--accent)] text-white">
             <Bot className="h-4 w-4" />
-          </div>
+          </span>
           <div>
-            <p className="text-sm font-semibold text-[var(--ink-primary)]">Tutor IA Adaptativo</p>
-            <p className="text-[11px] text-[var(--ink-muted)]">
-              {areaMeta.shortName} • {currentContext}
-            </p>
+            <p className="text-xs font-bold text-[var(--ink-primary)]">Tutor IA</p>
+            <p className="text-[10px] text-[var(--ink-muted)]">{currentContext}</p>
           </div>
         </div>
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => setIsOpen(false)}
-            className="rounded-lg p-1.5 text-[var(--ink-muted)] transition hover:bg-black/5 hover:text-[var(--ink-primary)]"
-            title="Recolher"
+            onClick={handleClear}
+            title="Limpar conversa"
+            className="rounded-lg p-1.5 text-[var(--ink-muted)] hover:bg-red-50 hover:text-red-600"
           >
-            <Minimize2 className="h-4 w-4" />
+            <Trash2 className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             onClick={() => setIsOpen(false)}
-            className="rounded-lg p-1.5 text-[var(--ink-muted)] transition hover:bg-black/5 hover:text-[var(--ink-primary)]"
-            title="Fechar"
+            aria-label="Minimizar Tutor IA"
+            className="rounded-lg p-1.5 text-[var(--ink-muted)] hover:bg-[var(--surface-card)]"
           >
-            <X className="h-4 w-4" />
+            <Minimize2 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsOpen(false)}
+            aria-label="Fechar Tutor IA"
+            className="rounded-lg p-1.5 text-[var(--ink-muted)] hover:bg-[var(--surface-card)]"
+          >
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
@@ -213,18 +267,22 @@ export function TutorChatWidget() {
         {messages.map((msg) => (
           <div
             key={msg.id}
-            className={`flex flex-col ${msg.sender === 'student' ? 'items-end' : 'items-start'}`}
+            className={`flex flex-col ${
+              msg.sender === 'student' ? 'items-end' : 'items-start'
+            }`}
           >
             <div
-              className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed ${
+              className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
                 msg.sender === 'student'
-                  ? 'rounded-br-sm bg-[var(--accent)] text-white'
-                  : 'rounded-bl-sm border border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[var(--ink-primary)]'
+                  ? 'bg-[var(--accent)] text-white'
+                  : 'border border-[var(--border-subtle)] bg-[var(--surface-bg)] text-[var(--ink-primary)]'
               }`}
             >
               {msg.text}
             </div>
-            <span className="mt-1 text-[10px] text-[var(--ink-muted)]">{msg.timestamp}</span>
+            <span className="mt-1 px-1 text-[10px] text-[var(--ink-muted)]">
+              {msg.timestamp}
+            </span>
           </div>
         ))}
       </div>
@@ -234,12 +292,12 @@ export function TutorChatWidget() {
         {[
           'O que revisar hoje?',
           `Padrão da banca ${student.board}`,
-          'Resumir meus erros críticos',
+          'Quem pode pedir interceptação telefônica?',
         ].map((suggestion) => (
           <button
             key={suggestion}
             type="button"
-            onClick={() => handleSend(suggestion)}
+            onClick={() => void handleSend(suggestion)}
             className="shrink-0 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-secondary)] transition hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-ink)]"
           >
             {suggestion}
@@ -251,7 +309,7 @@ export function TutorChatWidget() {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          handleSend();
+          void handleSend();
         }}
         className="flex items-center gap-2 border-t border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2.5"
       >

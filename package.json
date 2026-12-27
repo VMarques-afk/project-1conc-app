@@ -12,6 +12,7 @@
     "test:collective": "node --env-file-if-exists=.env.local teste/simularCalibracaoColetiva.ts",
     "test:apex": "node --env-file-if-exists=.env.local teste/simularJuizApice.ts",
     "ingest": "node --env-file-if-exists=.env.local scripts/pdfDisposableExtractor.ts",
+    "import:laws": "node --env-file-if-exists=.env.local scripts/importPlanaltoLaws.ts",
     "scout": "node --env-file-if-exists=.env.local scripts/weeklyAutonomousScout.ts",
     "pulse:laws": "node --env-file-if-exists=.env.local scripts/dailyLegislativePulse.ts",
     "obsidian:sync": "node --env-file-if-exists=.env.local scripts/syncObsidianDevBrain.ts"

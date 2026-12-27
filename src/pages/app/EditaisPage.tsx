@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { ExternalLink, FileText, Landmark, Loader2, RefreshCw } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowRight, ExternalLink, FileText, Landmark, Loader2, RefreshCw } from 'lucide-react';
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
 import { AREA_CATALOG } from '../../mocks/areas.ts';
 import {
@@ -181,17 +181,26 @@ export function EditaisPage() {
                   )}
                 </div>
 
-                {edital.sourceUrl && (
-                  <a
-                    href={edital.sourceUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-ink)] transition hover:bg-[var(--accent)] hover:text-white"
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <Link
+                    to={`/prova/concurso-${edital.slug}`}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[var(--accent-hover)]"
                   >
-                    Ver fonte oficial
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
-                )}
+                    Fazer prova
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                  {edital.sourceUrl && (
+                    <a
+                      href={edital.sourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-ink)] transition hover:bg-[var(--accent)] hover:text-white"
+                    >
+                      Fonte oficial
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                </div>
               </div>
 
               {edital.keySubjects.length > 0 && (

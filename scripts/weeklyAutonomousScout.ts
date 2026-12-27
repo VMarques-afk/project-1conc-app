@@ -36,18 +36,6 @@ interface ScoutSourceTarget {
  */
 const OFFICIAL_SCOUT_TARGETS: ScoutSourceTarget[] = [
   {
-    id: 'radar-concursos-nacional',
-    label: 'Radar Público de Concursos Nacionais (Policiais, Fiscais e Bancários)',
-    kind: 'open_edital_radar',
-    url: 'https://www.pciconcursos.com.br/concursos/nacional/',
-  },
-  {
-    id: 'radar-concursos-tribunais-juridico',
-    label: 'Radar Público de Tribunais, Ministério Público e Carreiras Jurídicas',
-    kind: 'open_edital_radar',
-    url: 'https://www.pciconcursos.com.br/noticias/',
-  },
-  {
     id: 'bcb-sfn-composicao',
     label: 'Banco Central do Brasil — Composição e Segmentos do Sistema Financeiro Nacional',
     kind: 'official_legislation_watch',
