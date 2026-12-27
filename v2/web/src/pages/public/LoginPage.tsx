@@ -1,19 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Compass, Lock, Mail, Sparkles } from 'lucide-react';
-import { requestPasswordReset, signIn, signUp } from '../../services/auth.ts';
-import { errorMessage } from '../../services/api.ts';
+import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Compass, Mail, Sparkles } from 'lucide-react';
+import { loginLinkFailed, sendLoginLink, startEmailSession } from '../../services/auth.ts';
+import { api, errorMessage } from '../../services/api.ts';
 import { MOTIVATIONAL_QUOTES } from '../../mocks/motivationalQuotes.ts';
 
 /**
- * Rota /login — Split-Screen com Supabase Auth Real (isolamento RLS por aluno)
+ * Rota /login — quem já tem cadastro entra só com o e-mail; quem não tem recebe um link
  */
 export function LoginPage() {
-  const [authMode, setAuthMode] = useState<'signin' | 'signup' | 'reset'>('signin');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
-  const [infoMsg, setInfoMsg] = useState('');
+  const [sentTo, setSentTo] = useState('');
+  const [errorMsg, setErrorMsg] = useState(
+    loginLinkFailed ? 'Este link expirou ou já foi usado. Peça um novo abaixo.' : ''
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [quoteIndex, setQuoteIndex] = useState(0);
 
@@ -26,30 +26,21 @@ export function LoginPage() {
 
   const currentQuote = MOTIVATIONAL_QUOTES[quoteIndex];
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const enter = async (forceLink: boolean) => {
     setErrorMsg('');
-    setInfoMsg('');
+    setSentTo('');
     setIsLoading(true);
     try {
-      if (authMode === 'reset') {
-        await requestPasswordReset(email);
-        setInfoMsg(
-          'Se este e-mail estiver cadastrado, enviamos um link para você criar uma nova senha.'
-        );
-        return;
-      }
-
-      if (authMode === 'signup') {
-        if (!(await signUp(email, password))) {
-          setInfoMsg('Conta criada. Confirme seu e-mail pelo link que enviamos e depois entre.');
-          setAuthMode('signin');
+      if (!forceLink) {
+        const login = await api.emailLogin(email);
+        if (login.registered) {
+          // O guarda de rota leva o aluno para a página certa.
+          startEmailSession({ token: login.token, userId: login.userId });
+          return;
         }
-        return;
       }
-
-      // Ao entrar, o guarda de rota leva o aluno para a página certa.
-      await signIn(email, password);
+      await sendLoginLink(email);
+      setSentTo(email.trim());
     } catch (err) {
       setErrorMsg(errorMessage(err));
     } finally {
@@ -91,49 +82,31 @@ export function LoginPage() {
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-8 space-y-5">
-            <div className="flex gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] p-1 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode('signin');
-                  setErrorMsg('');
-                  setInfoMsg('');
-                }}
-                className={`flex-1 rounded-lg py-2 transition ${
-                  authMode === 'signin'
-                    ? 'bg-[var(--accent)] text-white'
-                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                }`}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const button = (e.nativeEvent as SubmitEvent).submitter;
+              void enter(button?.getAttribute('value') === 'link');
+            }}
+            className="mt-8 space-y-5">
+            {sentTo && (
+              <div
+                role="status"
+                className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800"
               >
-                Entrar na conta
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode('signup');
-                  setErrorMsg('');
-                  setInfoMsg('');
-                }}
-                className={`flex-1 rounded-lg py-2 transition ${
-                  authMode === 'signup'
-                    ? 'bg-[var(--accent)] text-white'
-                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                }`}
-              >
-                Criar conta
-              </button>
-            </div>
-
-            {infoMsg && (
-              <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{infoMsg}</span>
+                <span className="min-w-0 break-words">
+                  Enviamos um link para <strong>{sentTo}</strong>. Abra o e-mail neste aparelho e
+                  toque no link para entrar. Se não chegar, veja também a caixa de spam.
+                </span>
               </div>
             )}
 
             {errorMsg && (
-              <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700"
+              >
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>{errorMsg}</span>
               </div>
@@ -151,6 +124,7 @@ export function LoginPage() {
                 <input
                   id="login-email"
                   type="email"
+                  autoComplete="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -160,72 +134,28 @@ export function LoginPage() {
               </div>
             </div>
 
-            {authMode !== 'reset' && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="login-password"
-                    className="block text-xs font-semibold text-[var(--ink-primary)]"
-                  >
-                    Senha
-                  </label>
-                  {authMode === 'signin' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAuthMode('reset');
-                        setErrorMsg('');
-                        setInfoMsg('');
-                      }}
-                      className="text-xs font-medium text-[var(--accent)] hover:underline"
-                    >
-                      Esqueci minha senha
-                    </button>
-                  )}
-                </div>
-                <div className="relative">
-                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
-                  <input
-                    id="login-password"
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Digite sua senha"
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] py-3 pl-10 pr-4 text-sm text-[var(--ink-primary)] transition focus:border-[var(--accent)] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[var(--accent-ring)]"
-                  />
-                </div>
-              </div>
-            )}
-
             <button
               type="submit"
+              value={sentTo ? 'link' : 'entrar'}
               disabled={isLoading}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-3.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[var(--accent-hover)] disabled:opacity-50"
             >
-              {isLoading
-                ? 'Aguarde...'
-                : authMode === 'reset'
-                  ? 'Enviar link de redefinição'
-                  : authMode === 'signup'
-                    ? 'Criar conta'
-                    : 'Entrar'}
+              {isLoading ? 'Aguarde...' : sentTo ? 'Enviar de novo' : 'Entrar'}
               <ArrowRight className="h-4 w-4" />
             </button>
 
-            {authMode === 'reset' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode('signin');
-                  setErrorMsg('');
-                  setInfoMsg('');
-                }}
-                className="w-full text-center text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-              >
-                Voltar para o login
-              </button>
-            )}
+            <p className="text-center text-xs text-[var(--ink-muted)]">
+              Você não precisa de senha. No primeiro acesso, enviamos um link para confirmar seu
+              e-mail.
+            </p>
+            <button
+              type="submit"
+              value="link"
+              disabled={isLoading}
+              className="w-full text-center text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+            >
+              Sou administrador: entrar por link
+            </button>
           </form>
         </div>
 

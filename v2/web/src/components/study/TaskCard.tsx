@@ -1,6 +1,5 @@
-import { useState } from 'react';
-import { ArrowDown, ArrowUp, Check, Lightbulb, X } from 'lucide-react';
-import type { LessonTask, TaskFeedback } from '../../types/school.ts';
+import { ArrowDown, ArrowUp, Check, X } from 'lucide-react';
+import type { LessonTask } from '../../types/school.ts';
 
 /** Ordem inicial da tarefa "ordenar": como o servidor enviou. */
 export function initialAnswer(task: LessonTask): number[] {
@@ -109,60 +108,6 @@ export function TaskHeading({ task }: { task: LessonTask }) {
       <p className="mt-1 text-sm font-semibold whitespace-pre-line text-[var(--ink-primary)]">
         {task.prompt}
       </p>
-    </div>
-  );
-}
-
-interface MiniTaskProps {
-  task: LessonTask;
-  feedback: TaskFeedback | null;
-  busy: boolean;
-  onAnswer: (answer: number[]) => void;
-}
-
-/** Mini tarefa dentro da aula: corrigida na hora, com dica no primeiro erro. */
-export function MiniTask({ task, feedback, busy, onAnswer }: MiniTaskProps) {
-  const [value, setValue] = useState(() => initialAnswer(task));
-  const done = feedback?.done ?? false;
-
-  return (
-    <div className="space-y-4 rounded-2xl border border-[var(--accent-border)] bg-[var(--surface-card)] p-5">
-      <TaskHeading task={task} />
-      <TaskOptions
-        task={task}
-        value={value}
-        onChange={setValue}
-        disabled={done || busy}
-        answer={feedback?.answer}
-      />
-      <div aria-live="polite">
-        {feedback && !done && (
-          <p className="flex gap-2 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            <Lightbulb className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>Ainda não. {feedback.hint} Tente mais uma vez.</span>
-          </p>
-        )}
-        {done && feedback && (
-          <p
-            className={`rounded-xl px-4 py-3 text-sm ${
-              feedback.correct ? 'bg-emerald-50 text-emerald-900' : 'bg-red-50 text-red-900'
-            }`}
-          >
-            <strong>{feedback.correct ? 'Isso mesmo! ' : 'Não foi dessa vez. '}</strong>
-            {feedback.explanation}
-          </p>
-        )}
-      </div>
-      {!done && (
-        <button
-          type="button"
-          disabled={busy || value.length === 0}
-          onClick={() => onAnswer(value)}
-          className="rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
-        >
-          Conferir
-        </button>
-      )}
     </div>
   );
 }

@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Check, Loader2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, X } from 'lucide-react';
 import { ApiErrorNotice } from '../../components/mvp/ApiErrorNotice.tsx';
-import {
-  MiniTask,
-  TaskHeading,
-  TaskOptions,
-  initialAnswer,
-} from '../../components/study/TaskCard.tsx';
+import { BookPage } from '../../components/study/book/BookPage.tsx';
+import { Owl } from '../../components/study/book/drawings.tsx';
+import { bookLink } from '../../components/study/lessonLink.ts';
+import { TaskHeading, TaskOptions, initialAnswer } from '../../components/study/TaskCard.tsx';
 import { useStudyTimer } from '../../components/study/useStudyTimer.ts';
+import { useStudentSession } from '../../context/StudentSessionContext.tsx';
 import { api, errorMessage } from '../../services/api.ts';
-import type { Lesson, LessonResult, TaskFeedback } from '../../types/school.ts';
+import type { Lesson, LessonResult, PageFeedback } from '../../types/school.ts';
 
 const POLL_MS = 4000;
 const primary =
@@ -53,20 +52,22 @@ export function LessonPage() {
   }, [subjectId, topic, round]);
 
   return (
-    <div className="animate-fade-slide mx-auto max-w-2xl space-y-6">
-      <Link
-        to="/estudos/trilha"
-        className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--accent)]"
-      >
-        <ArrowLeft className="h-4 w-4" /> Minha trilha
-      </Link>
+    <div className="animate-fade-slide mx-auto max-w-3xl space-y-5">
+      <nav className="flex flex-wrap justify-between gap-3 text-sm font-semibold text-[var(--accent)]">
+        <Link to={bookLink(subjectId)} className="inline-flex items-center gap-1.5">
+          <ArrowLeft className="h-4 w-4" /> Capítulos do livro
+        </Link>
+        <Link to="/estudos/trilha">Minha trilha</Link>
+      </nav>
       {error && <ApiErrorNotice message={error} onRetry={() => setRound((n) => n + 1)} />}
       {!error && !lesson && (
         <div role="status" className="py-20 text-center">
-          <Loader2 className="mx-auto h-6 w-6 animate-spin text-[var(--accent)]" />
-          <p className="mt-4 text-sm font-semibold text-[var(--ink-primary)]">Preparando sua aula</p>
+          <Owl mood="ensina" className="mx-auto h-32 w-32 motion-safe:animate-pulse" />
+          <p className="mt-4 text-base font-semibold text-[var(--ink-primary)]">
+            Escrevendo e ilustrando seu capítulo
+          </p>
           <p className="mt-1 text-sm text-[var(--ink-secondary)]">
-            Ela é escrita e conferida agora. Costuma levar de um a dois minutos.
+            Costuma levar de um a três minutos. Depois, ele fica pronto para sempre.
           </p>
         </div>
       )}
@@ -83,13 +84,16 @@ export function LessonPage() {
 
 function LessonView({ lesson, onReload }: { lesson: Lesson; onReload: () => void }) {
   const finishedBefore = lesson.status !== 'em_andamento';
-  const [feedback, setFeedback] = useState<Record<number, TaskFeedback | null>>(() =>
-    Object.fromEntries(lesson.blocks.map((b, i) => [i, b.feedback]))
+  const { student } = useStudentSession();
+  const [feedback, setFeedback] = useState<Array<PageFeedback | null>>(() =>
+    lesson.blocks.map((b) => b.feedback)
   );
-  // Volta ao primeiro bloco cuja tarefa ainda não foi feita.
-  const firstOpen = lesson.blocks.findIndex((b) => b.task && !b.feedback?.done);
-  const [step, setStep] = useState(firstOpen === -1 ? lesson.blocks.length : firstOpen);
-  const [challenge, setChallenge] = useState(finishedBefore);
+  // Volta à primeira página sem terminar; capa (-1) para quem ainda não começou.
+  const firstOpen = lesson.blocks.findIndex((b) => !b.feedback?.done);
+  const started = lesson.blocks.some((b) => b.feedback);
+  const [step, setStep] = useState(
+    finishedBefore || firstOpen === -1 ? lesson.blocks.length : started ? firstOpen : -1
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const top = useRef<HTMLDivElement>(null);
@@ -103,106 +107,136 @@ function LessonView({ lesson, onReload }: { lesson: Lesson; onReload: () => void
 
   const go = (target: number) => {
     setStep(target);
-    setChallenge(target >= lesson.blocks.length);
+    setError('');
     top.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
-  if (challenge || step >= lesson.blocks.length)
+  if (step >= lesson.blocks.length)
     return (
       <div ref={top} className="scroll-mt-24">
-        <Challenge lesson={lesson} onStudy={() => go(0)} onRetry={onReload} />
+        <Challenge lesson={lesson} onStudy={() => go(-1)} onRetry={onReload} />
       </div>
     );
 
-  const block = lesson.blocks[step];
-  const state = feedback[step];
+  if (step < 0)
+    return (
+      <div ref={top} className="scroll-mt-24">
+        <Cover lesson={lesson} onOpen={() => go(0)} onSkip={() => go(lesson.blocks.length)} />
+      </div>
+    );
 
-  const answer = async (value: number[]) => {
-    if (!block.task) return;
+  const answer = async (questionId: string, value: number[]) => {
     setBusy(true);
     setError('');
     try {
-      const reply = await api.answerLessonTask(lesson.id, block.task.id, value);
-      setFeedback((prev) => ({ ...prev, [step]: reply }));
+      const reply = await api.answerLessonTask(lesson.id, questionId, value);
+      setFeedback((prev) => prev.map((f, i) => (i === step ? reply : f)));
     } catch (err) {
       setError(errorMessage(err));
     }
     setBusy(false);
   };
+  const last = step === lesson.blocks.length - 1;
+  const done = feedback[step]?.done ?? false;
 
   return (
-    <div ref={top} className="scroll-mt-24 space-y-6">
-      <header>
-        <h1 className="font-editorial text-3xl text-[var(--ink-primary)]">{lesson.title}</h1>
-        <p className="mt-1 text-sm text-[var(--ink-secondary)]">{lesson.goal}</p>
-        <div className="mt-4 flex gap-1.5" aria-hidden>
-          {lesson.blocks.map((b, i) => (
-            <span
-              key={`${i}-${b.title}`}
-              className={`h-1.5 flex-1 rounded-full ${i <= step ? 'bg-[var(--accent)]' : 'bg-[var(--border-subtle)]'}`}
-            />
-          ))}
-        </div>
-        <p className="mt-2 text-xs text-[var(--ink-secondary)]">
-          Passo {step + 1} de {lesson.blocks.length}
-        </p>
-      </header>
-
-      {step === 0 && !state && (
-        <button type="button" onClick={() => setChallenge(true)} className={secondary}>
-          Já sei este assunto: ir direto ao desafio
-        </button>
-      )}
-
-      <article>
-        <h2 className="text-lg font-bold text-[var(--ink-primary)]">{block.title}</h2>
-        <p className="mt-2 text-base leading-relaxed whitespace-pre-line text-[var(--ink-primary)]">
-          {block.explanation}
-        </p>
-        {block.example && (
-          <div className="mt-4 rounded-2xl bg-[var(--surface-subtle)] px-5 py-4">
-            <p className="text-xs font-semibold text-[var(--ink-secondary)]">Exemplo</p>
-            <p className="mt-1 text-sm leading-relaxed whitespace-pre-line text-[var(--ink-primary)]">
-              {block.example}
+    <div ref={top} className="scroll-mt-24 space-y-5">
+      <div className="overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-lg shadow-black/5">
+        <header className="flex items-center justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--accent)] px-5 py-3 text-xs font-semibold text-white sm:px-10">
+          <h1 className="min-w-0">{lesson.title}</h1>
+          <span className="shrink-0">
+            Página {step + 1} de {lesson.blocks.length}
+          </span>
+        </header>
+        <div className="px-5 py-8 sm:px-10">
+          <BookPage
+            key={step}
+            block={lesson.blocks[step]}
+            number={step + 1}
+            studentName={student.name.split(' ')[0]}
+            feedback={feedback[step]}
+            busy={busy}
+            onAnswer={(id, value) => void answer(id, value)}
+          />
+          {error && (
+            <p role="alert" className="mt-4 text-sm text-red-700">
+              {error}
             </p>
-          </div>
-        )}
-      </article>
-
-      {block.task && (
-        <MiniTask
-          key={block.task.id}
-          task={block.task}
-          feedback={state}
-          busy={busy}
-          onAnswer={(value) => void answer(value)}
-        />
-      )}
-      {error && (
-        <p role="alert" className="text-sm text-red-700">
-          {error}
-        </p>
-      )}
-
-      <div className="flex justify-between gap-3">
-        <button
-          type="button"
-          onClick={() => go(step - 1)}
-          className={`${secondary} ${step === 0 ? 'invisible' : ''}`}
-        >
-          Voltar
-        </button>
-        <button
-          type="button"
-          disabled={block.task !== null && !state?.done}
-          onClick={() => go(step + 1)}
-          className={primary}
-        >
-          {step === lesson.blocks.length - 1 ? 'Ir para o desafio' : 'Próximo passo'}
-        </button>
+          )}
+        </div>
       </div>
 
+      <div className="flex items-center justify-between gap-3">
+        <button type="button" onClick={() => go(step - 1)} className={secondary}>
+          {step === 0 ? 'Capa' : 'Página anterior'}
+        </button>
+        <button type="button" disabled={!done} onClick={() => go(step + 1)} className={primary}>
+          {last ? 'Ir para o desafio' : 'Virar a página'}
+        </button>
+      </div>
+      {!done && (
+        <p className="text-right text-xs text-[var(--ink-secondary)]">
+          Responda à pergunta do fim da página para continuar.
+        </p>
+      )}
       <Sources lesson={lesson} />
+    </div>
+  );
+}
+
+interface CoverProps {
+  lesson: Lesson;
+  onOpen: () => void;
+  onSkip: () => void;
+}
+
+/** Capa do capítulo: o que o aluno vai aprender e como o livro funciona. */
+function Cover({ lesson, onOpen, onSkip }: CoverProps) {
+  return (
+    <div className="overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-lg shadow-black/5">
+      <div className="flex flex-col items-center gap-5 bg-[var(--accent)] px-6 py-8 text-center text-white sm:flex-row sm:px-10 sm:text-left">
+        <span className="rounded-full bg-white/90 p-3">
+          <Owl mood="ensina" className="h-28 w-28" />
+        </span>
+        <div className="min-w-0">
+          <p className="text-sm">{lesson.topic}</p>
+          <h1 className="font-editorial mt-1 text-3xl leading-tight">{lesson.title}</h1>
+          <p className="mt-3 text-sm">
+            {lesson.blocks.length} páginas • cerca de {lesson.minutes} minutos
+          </p>
+        </div>
+      </div>
+      <div className="space-y-6 px-6 py-8 sm:px-10">
+        <p className="text-base leading-relaxed text-[var(--ink-primary)]">{lesson.goal}</p>
+        <section>
+          <h2 className="text-base font-bold text-[var(--ink-primary)]">Neste capítulo</h2>
+          <ol className="mt-3 space-y-2">
+            {lesson.blocks.map((b, i) => (
+              <li key={`${i}-${b.title}`} className="flex gap-3 text-base text-[var(--ink-primary)]">
+                <span className="w-6 shrink-0 text-right font-bold text-[var(--accent)]">
+                  {i + 1}
+                </span>
+                {b.title}
+              </li>
+            ))}
+          </ol>
+        </section>
+        <p className="rounded-2xl bg-[var(--surface-subtle)] px-5 py-4 text-sm leading-relaxed text-[var(--ink-secondary)]">
+          <strong className="text-[var(--ink-primary)]">Como funciona:</strong> leia a página, veja a
+          figura e responda à pergunta do fim. Se errar, eu explico de outro jeito e faço uma nova
+          pergunta. No final, um desafio junta tudo.
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <button type="button" onClick={onOpen} className={`${primary} inline-flex items-center gap-2`}>
+            Abrir o livro <ArrowRight className="h-4 w-4" />
+          </button>
+          {lesson.status === 'em_andamento' && (
+            <button type="button" onClick={onSkip} className={secondary}>
+              Já sei este assunto
+            </button>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -300,9 +334,14 @@ function Challenge(props: { lesson: Lesson; onStudy: () => void; onRetry: () => 
           </>
         )}
         {result?.passed && (
-          <Link to="/estudos/trilha" className={primary}>
-            Seguir na trilha
-          </Link>
+          <>
+            <Link to={bookLink(lesson.subjectId)} className={primary}>
+              Escolher outro capítulo
+            </Link>
+            <Link to="/estudos/trilha" className={secondary}>
+              Seguir na trilha
+            </Link>
+          </>
         )}
         {result && !result.passed && (
           <>
@@ -341,6 +380,7 @@ function Outcome({ result }: { result: LessonResult }) {
         result.passed ? 'bg-emerald-50 text-emerald-900' : 'bg-amber-50 text-amber-900'
       }`}
     >
+      <Owl mood={result.passed ? 'comemora' : 'apoia'} className="mb-2 h-24 w-24" />
       <p className="text-lg font-bold">Você acertou {percent}%</p>
       <p className="mt-1">{message}</p>
       {result.summary.length > 0 && (
@@ -357,7 +397,7 @@ function Outcome({ result }: { result: LessonResult }) {
 function Sources({ lesson }: { lesson: Lesson }) {
   return (
     <p className="border-t border-[var(--border-subtle)] pt-4 text-xs text-[var(--ink-muted)]">
-      Aula escrita por IA e conferida por um segundo modelo.
+      Capítulo escrito por IA e conferido por um segundo modelo.
       {lesson.sources.length > 0 && ` Fontes: ${lesson.sources.join('; ')}.`} Em caso de dúvida,
       confira na norma oficial.
     </p>

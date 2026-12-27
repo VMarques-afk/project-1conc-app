@@ -3,7 +3,8 @@ defmodule OneConc.School do
   A escola: uma trilha com os tópicos do edital, aulas com mini tarefas, desafio final e
   revisões marcadas. O navegador nunca recebe a resposta de uma tarefa antes da hora.
 
-    * mini tarefa: errou uma vez, ganha uma dica; errou de novo, vê a explicação;
+    * pergunta da página: errou, ganha um reforço e outra pergunta; acabaram os reforços, vê a
+      resposta explicada e segue;
     * desafio final: 70% conclui o tópico;
     * "já sei": quem acerta 80% do desafio pula a aula;
     * revisão: o desafio volta em intervalos crescentes, mais curtos com a prova perto.
@@ -12,13 +13,12 @@ defmodule OneConc.School do
   alias OneConc.AI.Quota
   alias OneConc.Exams.Trends
   alias OneConc.{Repo, Students, Study}
-  alias OneConc.School.{Lesson, Pace, Progress}
+  alias OneConc.School.{Books, Lesson, Pace, Progress}
   alias OneConc.Study.Plan
   alias OneConc.Workers.CreateLesson
 
   @pass 0.7
   @skip_pass 0.8
-  @max_block_tries 2
   # Dias até rever, conforme as revisões seguidas com sucesso.
   @review_days [1, 3, 7, 15, 30]
   @job_window_minutes 15
@@ -106,6 +106,25 @@ defmodule OneConc.School do
     |> Map.new(&{{&1.subject_id, &1.topic}, &1})
   end
 
+  @doc "Os livros do aluno, com a situação de cada capítulo."
+  def books(profile) do
+    progress = progress(profile.user_id)
+    now = DateTime.utc_now()
+
+    for book <- Books.for_student(profile) do
+      %{
+        id: book.id,
+        name: book.name,
+        group: book.group,
+        topics:
+          for(
+            topic <- book.syllabus_topics,
+            do: %{topic: topic, status: status(progress[{book.id, topic}], now)}
+          )
+      }
+    end
+  end
+
   # --- Abrir uma aula -----------------------------------------------------------------------
 
   @doc "Devolve `{:ok, :preparing}` enquanto a aula é escrita, ou `{:ok, aula, progresso}`."
@@ -122,7 +141,7 @@ defmodule OneConc.School do
   end
 
   defp find_topic(profile, subject_id, topic) do
-    subject = profile |> Study.subjects() |> Enum.find(&(&1.id == subject_id))
+    subject = profile |> Books.for_student() |> Enum.find(&(&1.id == subject_id))
     if subject && topic in subject.syllabus_topics, do: {:ok, subject}, else: {:error, :not_found}
   end
 
@@ -145,11 +164,12 @@ defmodule OneConc.School do
     )
   end
 
-  # Aula baseada em trecho que deixou de valer não é mais entregue.
+  # Aula em formato antigo ou baseada em trecho que deixou de valer não é mais entregue.
   defp valid_lessons do
     from l in Lesson,
       where:
         l.is_active and
+          fragment("?->>'version' = ?", l.content, ^to_string(Lesson.version())) and
           fragment(
             "not exists (select 1 from knowledge_chunks k where k.id = any(?) and not k.is_active)",
             l.chunk_ids
@@ -223,51 +243,76 @@ defmodule OneConc.School do
 
   # --- Fazer a aula -------------------------------------------------------------------------
 
-  @doc "Corrige uma mini tarefa de bloco."
-  def answer(user_id, lesson_id, task_id, answer) do
+  @doc "Corrige a pergunta atual de uma página."
+  def answer(user_id, lesson_id, question_id, answer) do
     with_progress(user_id, lesson_id, fn lesson, progress ->
-      case List.keyfind(Lesson.block_tasks(lesson), task_id, 0) do
-        nil ->
-          {:error, :not_found}
+      page =
+        Enum.find(Lesson.pages(lesson), fn {_id, list} ->
+          List.keymember?(list, question_id, 0)
+        end)
 
-        {_id, task} ->
-          previous = progress.answers[task_id] || %{"tries" => 0, "done" => false}
+      with {page_id, questions} <- page,
+           state = progress.answers[page_id] || %{"tries" => 0, "done" => false},
+           index = Enum.find_index(questions, &(elem(&1, 0) == question_id)),
+           true <- index <= state["tries"] do
+        # Clique repetido ou outra aba: devolve a situação atual, sem contar de novo.
+        if state["done"] or index < state["tries"] do
+          {:ok, feedback(lesson, page_id, state)}
+        else
+          correct? = questions |> Enum.at(index) |> elem(1) |> Lesson.correct?(answer)
+          tries = state["tries"] + 1
 
-          if previous["done"] do
-            {:ok, feedback(task, previous)}
-          else
-            correct? = Lesson.correct?(task, answer)
-            tries = previous["tries"] + 1
+          state = %{
+            "tries" => tries,
+            "correct" => correct?,
+            "done" => correct? or tries >= length(questions)
+          }
 
-            current = %{
-              "tries" => tries,
-              "correct" => correct?,
-              "done" => correct? or tries >= @max_block_tries
-            }
-
-            update!(progress, answers: Map.put(progress.answers, task_id, current))
-            {:ok, feedback(task, current)}
-          end
+          update!(progress, answers: Map.put(progress.answers, page_id, state))
+          {:ok, feedback(lesson, page_id, state)}
+        end
+      else
+        _unknown_or_ahead -> {:error, :not_found}
       end
     end)
   end
 
-  @doc "O que o aluno pode ver de uma tarefa: a resposta só aparece quando ela termina."
-  def feedback(task, %{"done" => true} = state),
-    do: %{
-      done: true,
+  @doc """
+  Situação de uma página: a última pergunta respondida, já explicada, e o próximo reforço, se
+  ela ainda não terminou. `nil` se nada foi respondido.
+  """
+  def feedback(lesson, page_id, %{"tries" => tries} = state) do
+    {_id, questions} = List.keyfind(Lesson.pages(lesson), page_id, 0)
+    {id, task} = Enum.at(questions, tries - 1)
+
+    %{
+      done: state["done"],
       correct: state["correct"],
+      tries: tries,
+      question: Lesson.public(id, task),
       answer: task["answer"],
       explanation: task["explanation"],
-      hint: nil
+      reinforcement: unless(state["done"], do: reinforcement(lesson, page_id, questions, tries))
     }
+  end
 
-  def feedback(task, _state),
-    do: %{done: false, correct: false, answer: nil, explanation: nil, hint: task["hint"]}
+  def feedback(_lesson, _page_id, nil), do: nil
+
+  defp reinforcement(lesson, "b" <> number, questions, tries) do
+    block = Enum.at(lesson.content["blocks"], String.to_integer(number) - 1)
+    text = Enum.at(block["reinforcements"], tries - 1)
+    {id, task} = Enum.at(questions, tries)
+
+    %{
+      explanation: text["explanation"],
+      example: text["example"],
+      question: Lesson.public(id, task)
+    }
+  end
 
   @doc """
   Corrige o desafio final. O tipo é decidido aqui: revisão, se o tópico já foi concluído; aula,
-  se todas as mini tarefas foram feitas; nos demais casos, é o "já sei".
+  se todas as páginas foram feitas; nos demais casos, é o "já sei".
   """
   def finish(profile, lesson_id, answers) when is_map(answers) do
     with_progress(profile.user_id, lesson_id, fn lesson, progress ->
@@ -307,7 +352,7 @@ defmodule OneConc.School do
   defp mode(_lesson, %{status: status}) when status in ["concluida", "dispensada"], do: "revisao"
 
   defp mode(lesson, progress) do
-    if Enum.all?(Lesson.block_tasks(lesson), fn {id, _} -> progress.answers[id]["done"] end),
+    if Enum.all?(Lesson.pages(lesson), fn {id, _} -> progress.answers[id]["done"] end),
       do: "aula",
       else: "ja_sei"
   end

@@ -22,14 +22,15 @@ import type {
 import type {
   AgentForecast,
   BrainOverview,
+  Book,
   Lesson,
   LessonResult,
   PastExam,
   PastExamUpload,
-  TaskFeedback,
+  PageFeedback,
   Trail,
 } from '../types/school.ts';
-import { supabase } from './auth.ts';
+import { accessToken, signOut } from './auth.ts';
 
 const BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').replace(/\/$/, '');
 
@@ -53,13 +54,12 @@ async function request<T>(
   let response: Response;
 
   try {
-    // getSession renova o token quando ele está perto de expirar.
-    const { data } = await supabase.auth.getSession();
+    const token = await accessToken();
     response = await fetch(`${BASE}/api${path}`, {
       method,
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${data.session?.access_token ?? ''}`,
+        Authorization: `Bearer ${token}`,
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
@@ -70,7 +70,7 @@ async function request<T>(
 
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    if (response.status === 401) await supabase.auth.signOut({ scope: 'local' });
+    if (response.status === 401) await signOut();
     throw new ApiError(
       payload?.error?.message ?? 'O servidor não respondeu como esperado. Tente novamente.',
       payload?.error?.code ?? 'unknown',
@@ -95,6 +95,13 @@ export type ProfilePatch = Partial<
 >;
 
 export const api = {
+  /** Quem já tem cadastro recebe o acesso na hora; os demais entram pelo link do e-mail. */
+  emailLogin: (email: string) =>
+    request<{ registered: false } | { registered: true; userId: string; token: string }>(
+      'POST',
+      '/auth/email',
+      { email }
+    ),
   me: () => request<StudentProfile>('GET', '/me'),
   updateProfile: (patch: ProfilePatch) => request<StudentProfile>('PUT', '/me/profile', patch),
   setMark: (kind: 'material' | 'erro', itemId: string, marked: boolean) =>
@@ -113,6 +120,7 @@ export const api = {
     request<unknown>('POST', '/study/time', { subjectId, seconds }),
 
   school: () => request<Trail>('GET', '/school'),
+  books: () => request<{ books: Book[] }>('GET', '/school/books'),
   openLesson: (subjectId: string, topic: string) =>
     request<{ status: 'preparando' } | { status: 'pronta'; lesson: Lesson }>(
       'POST',
@@ -120,7 +128,7 @@ export const api = {
       { subjectId, topic }
     ),
   answerLessonTask: (lessonId: string, taskId: string, answer: number[]) =>
-    request<TaskFeedback>('POST', `/school/lessons/${lessonId}/tasks/${taskId}`, { answer }),
+    request<PageFeedback>('POST', `/school/lessons/${lessonId}/tasks/${taskId}`, { answer }),
   finishLesson: (lessonId: string, answers: Record<string, number[]>) =>
     request<LessonResult>('POST', `/school/lessons/${lessonId}/finish`, { answers }),
 

@@ -11,7 +11,7 @@ import {
 import type { StudentProfile, StudyArea } from '../types/mvp.ts';
 import { AREA_CATALOG } from '../mocks/areas.ts';
 import { api, errorMessage, type ProfilePatch } from '../services/api.ts';
-import { supabase } from '../services/auth.ts';
+import { onUserChange, signOut } from '../services/auth.ts';
 
 type SessionStatus = 'loading' | 'anonymous' | 'authenticated' | 'error';
 
@@ -50,8 +50,7 @@ export function StudentSessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      const userId = session?.user.id ?? null;
+    return onUserChange((userId) => {
       if (userId === userIdRef.current && userId !== null) return; // só renovou o token
       userIdRef.current = userId;
 
@@ -64,7 +63,6 @@ export function StudentSessionProvider({ children }: { children: ReactNode }) {
       // Fora do callback: chamar o cliente do Supabase dentro dele causa travamento.
       setTimeout(() => void load(), 0);
     });
-    return () => data.subscription.unsubscribe();
   }, [load]);
 
   useEffect(() => {
@@ -76,7 +74,7 @@ export function StudentSessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    await supabase.auth.signOut({ scope: 'local' });
+    await signOut();
   }, []);
 
   const updateProfile = useCallback(async (patch: ProfilePatch) => {

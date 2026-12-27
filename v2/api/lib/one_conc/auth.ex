@@ -1,13 +1,57 @@
 defmodule OneConc.Auth do
   @moduledoc "Valida o token emitido pelo Supabase Auth."
+  import Ecto.Query
   alias OneConc.Auth.Jwks
+  alias OneConc.{Repo, Students}
+
+  @email_salt "entrada só com e-mail"
+  @email_max_age 30 * 24 * 60 * 60
 
   defmodule User do
     @enforce_keys [:id, :email, :admin?]
     defstruct [:id, :email, :admin?]
   end
 
+  @doc """
+  Entrada sem prova de identidade: quem souber o e-mail entra. Só existe no ambiente local
+  (veja `runtime.exs`) e nunca dá acesso de administrador, que continua exigindo o link.
+  """
+  def email_login(email) when is_binary(email) do
+    email = email |> String.trim() |> String.downcase()
+
+    if email_only?() and email != "" do
+      query =
+        from p in Students.Profile,
+          where: fragment("lower(?)", p.email) == ^email,
+          order_by: [desc: p.updated_at],
+          limit: 1,
+          select: p.user_id
+
+      case Repo.one(query) do
+        nil -> :not_registered
+        id -> {:ok, id, Phoenix.Token.sign(OneConcWeb.Endpoint, @email_salt, id)}
+      end
+    else
+      :not_registered
+    end
+  end
+
+  def email_login(_email), do: :not_registered
+
+  defp email_only?, do: Application.get_env(:one_conc, :email_only_login, false)
+
   def verify(token) do
+    with true <- email_only?(),
+         {:ok, id} <-
+           Phoenix.Token.verify(OneConcWeb.Endpoint, @email_salt, token, max_age: @email_max_age),
+         %Students.Profile{email: email} <- Repo.get(Students.Profile, id) do
+      {:ok, %User{id: id, email: email || "", admin?: false}}
+    else
+      _other -> verify_supabase(token)
+    end
+  end
+
+  defp verify_supabase(token) do
     with {:ok, claims} <- verify_signature(token),
          :ok <- check_claims(claims),
          {:ok, id} <- Ecto.UUID.cast(claims["sub"]) do

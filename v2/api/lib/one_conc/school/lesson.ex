@@ -1,6 +1,7 @@
 defmodule OneConc.School.Lesson do
   @moduledoc """
-  Aula em passos: cada bloco explica uma ideia e termina com uma mini tarefa; no fim, um
+  Capítulo de livro: cada página (bloco) ensina uma ideia com texto e figura e termina com uma
+  pergunta. Quem erra recebe um reforço, com outra explicação e outra pergunta. No fim, um
   desafio decide se o aluno dominou o tópico. A mesma aula serve a todos os alunos.
   """
   use OneConc.Schema
@@ -21,18 +22,75 @@ defmodule OneConc.School.Lesson do
   @types ~w(escolha julgar completar ordenar)
   def task_types, do: @types
 
-  @doc "Mini tarefas dos blocos, como `{\"b1\", tarefa}`. Um bloco pode não ter tarefa."
-  def block_tasks(lesson) do
-    for {block, n} <- Enum.with_index(lesson.content["blocks"], 1),
-        task = block["task"],
-        do: {"b#{n}", task}
+  # Aulas gravadas em outro formato são reescritas quando alguém as abre.
+  @version 2
+  def version, do: @version
+
+  @figure_types ~w(fluxo ciclo lados mapa linha_do_tempo piramide cena)
+  @people ~w(professora aluno aluna policial juiza advogado servidora medico cidadao cidada)
+  @objects ~w(livro lei balanca escudo cadeado chave alerta certo errado documento assinatura
+              dinheiro grafico calculadora calendario relogio computador rede nuvem banco_de_dados
+              celular email predio casa cidade carro placa pessoas conversa lupa ideia alvo
+              engrenagem mundo planta atomo energia lapis bandeira estrela)
+  def figure_types, do: @figure_types
+  def people, do: @people
+  def objects, do: @objects
+
+  @doc "Perguntas de cada página, na ordem em que aparecem: `{\"b1\", [{\"b1\", t}, {\"b1r1\", t}]}`."
+  def pages(lesson) do
+    for {block, n} <- Enum.with_index(lesson.content["blocks"], 1), task = block["task"] do
+      extra =
+        for {r, i} <- Enum.with_index(List.wrap(block["reinforcements"]), 1),
+            do: {"b#{n}r#{i}", r["task"]}
+
+      {"b#{n}", [{"b#{n}", task} | extra]}
+    end
   end
+
+  def block_tasks(lesson), do: Enum.flat_map(pages(lesson), &elem(&1, 1))
+
+  @doc "O que pode ir ao navegador: nunca a resposta."
+  def public(id, task),
+    do: %{id: id, type: task["type"], prompt: task["prompt"], options: task["options"]}
 
   def challenge_tasks(lesson),
     do: for({task, n} <- Enum.with_index(lesson.content["challenge"], 1), do: {"d#{n}", task})
 
+  @doc "Figura no formato gravado, ou `nil` se não der para desenhar."
+  def build_figure(%{"type" => type, "title" => title, "items" => items})
+      when type in @figure_types and is_binary(title) and is_list(items) do
+    # Coisa não fala: um quadrinho com "Firewall" entre os personagens vira mapa.
+    type =
+      if type == "cena" and not Enum.all?(items, &person?/1), do: "mapa", else: type
+
+    icons = if type == "cena", do: @people, else: @objects
+
+    items =
+      for %{"label" => label, "text" => text} = item <- items,
+          is_binary(label) and is_binary(text) and String.trim(label) != "" do
+        %{
+          "icon" => if(item["icon"] in icons, do: item["icon"], else: hd(icons)),
+          "label" => label |> String.trim() |> String.slice(0, 80),
+          "text" => text |> String.trim() |> String.slice(0, 260)
+        }
+      end
+
+    if length(items) in 2..6,
+      do: %{"type" => type, "title" => String.trim(title), "items" => items}
+  end
+
+  def build_figure(_raw), do: nil
+
+  # A IA às vezes dá um rosto qualquer ao objeto; o nome de quem fala denuncia.
+  defp person?(%{"icon" => icon, "label" => label}) when is_binary(label),
+    do: icon in @people and not (label =~ ~r/\d|firewall|servidor web|camada|protocolo|porta\b/iu)
+
+  defp person?(_item), do: false
+
   @doc "Compara a resposta (números das opções, a partir de 1) com o gabarito."
   def correct?(task, answer), do: answer == task["answer"]
+
+  @position ~r/(alternativa|op[çc][ãa]o)( corret[ao])?( é)?( a)? (primeir|segund|terceir|quart|(?-i:[A-E])\b|\d)|(primeira|segunda|terceira|quarta|última) (alternativa|op[çc][ãa]o)/iu
 
   @doc """
   Converte a tarefa escrita pela IA no formato gravado, com as opções embaralhadas, ou devolve
@@ -44,6 +102,8 @@ defmodule OneConc.School.Lesson do
       raw["options"] |> List.wrap() |> Enum.filter(&is_binary/1) |> Enum.map(&String.trim/1)
 
     with true <- String.length(String.trim(prompt)) >= 8,
+         # As opções são embaralhadas: "a terceira alternativa" passaria a apontar para outra.
+         false <- "#{raw["hint"]} #{raw["explanation"]}" =~ @position,
          {options, answer} <- arrange(type, options, raw["correct"]) do
       %{
         "type" => type,

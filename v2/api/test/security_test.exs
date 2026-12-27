@@ -52,6 +52,46 @@ defmodule OneConc.SecurityTest do
     end
   end
 
+  describe "entrada só com e-mail" do
+    setup do
+      Application.put_env(:one_conc, :email_only_login, true)
+      on_exit(fn -> Application.delete_env(:one_conc, :email_only_login) end)
+      %{profile: user_fixture(%{email: "Maria@exemplo.com"})}
+    end
+
+    defp email_login(email),
+      do: build_conn() |> post("/api/auth/email", %{email: email}) |> json_response(200)
+
+    defp with_token(token),
+      do: put_req_header(build_conn(), "authorization", "Bearer " <> token)
+
+    test "cadastrado entra na própria conta, sem poder de admin", %{profile: profile} do
+      assert %{"registered" => true, "token" => token, "userId" => id} =
+               email_login(" maria@EXEMPLO.com ")
+
+      assert id == profile.user_id
+
+      assert %{"userId" => ^id, "isAdmin" => false} =
+               token |> with_token() |> get("/api/me") |> json_response(200)
+
+      assert token |> with_token() |> get("/api/admin/reviews") |> json_response(403)
+      assert (token <> "x") |> with_token() |> get("/api/me") |> json_response(401)
+    end
+
+    test "sem cadastro não recebe acesso" do
+      for email <- ["outra@exemplo.com", "", nil, %{"a" => 1}, "%"],
+          do: assert(email_login(email) == %{"registered" => false})
+    end
+
+    test "desligado, não entra nem aceita acesso antigo" do
+      %{"token" => token} = email_login("maria@exemplo.com")
+      Application.put_env(:one_conc, :email_only_login, false)
+
+      assert email_login("maria@exemplo.com") == %{"registered" => false}
+      assert token |> with_token() |> get("/api/me") |> json_response(401)
+    end
+  end
+
   test "o papel de admin não pode ser autodeclarado pelo aluno" do
     profile = user_fixture()
 

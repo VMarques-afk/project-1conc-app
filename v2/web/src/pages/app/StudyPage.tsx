@@ -141,9 +141,9 @@ function StudyBoard({ study, reload }: { study: StudyOverview; reload: () => Pro
         className="flex items-center justify-between gap-4 rounded-3xl bg-[var(--accent)] px-6 py-5 text-white transition hover:bg-[var(--accent-hover)]"
       >
         <span>
-          <span className="block text-base font-bold">Aprender com aulas passo a passo</span>
+          <span className="block text-base font-bold">Aprender com o livro ilustrado</span>
           <span className="block text-sm">
-            Sua trilha pelo edital, com mini tarefas no ritmo do seu tempo.
+            Sua trilha pelo edital: páginas com desenhos, exemplos e uma pergunta no fim.
           </span>
         </span>
         <ArrowRight className="h-5 w-5 shrink-0" />

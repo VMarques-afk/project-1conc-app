@@ -34,9 +34,32 @@ defmodule OneConc.SchoolTest do
           n <- 1..5,
           do: %{
             title: "Bloco #{n}",
+            opening: "Você já viu isto?",
             explanation: long,
+            figure: %{
+              type: "fluxo",
+              title: "Como funciona",
+              items: [
+                %{icon: "lei", label: "Conduta", text: "Alguém age."},
+                %{icon: "inventado", label: "Resultado", text: "Algo muda."}
+              ]
+            },
             example: "Exemplo.",
-            task: task("Tarefa do bloco #{n}?")
+            terms: [%{term: "Tipo", meaning: "Descrição na lei."}],
+            remember: "Sem conduta não há crime.",
+            task: task("Tarefa do bloco #{n}?"),
+            reinforcements:
+              for(
+                r <- 1..2,
+                do: %{
+                  explanation: "REFORÇO #{r}: pense em uma receita, em que cada parte é exigida.",
+                  example: "Outro exemplo.",
+                  task:
+                    task("Pergunta do reforço #{r} do bloco #{n}?", %{
+                      options: ["correta #{r}", "errada um", "errada dois"]
+                    })
+                }
+              )
           }
         ),
       challenge: [
@@ -66,9 +89,14 @@ defmodule OneConc.SchoolTest do
 
         answer =
           case type do
-            "ordenar" -> Enum.map(~w(cogitação preparação execução), &options[&1])
-            "julgar" -> [1]
-            _choice -> [options["correta"]]
+            "ordenar" ->
+              Enum.map(~w(cogitação preparação execução), &options[&1])
+
+            "julgar" ->
+              [1]
+
+            _choice ->
+              [Enum.find_value(options, fn {t, n} -> if t =~ ~r/^correta/, do: n end)]
           end
 
         %{id: id, answer: answer, ambiguous: false}
@@ -141,6 +169,11 @@ defmodule OneConc.SchoolTest do
     refute text =~ "SECRETA"
     refute text =~ "Pense no conceito"
     refute text =~ "\"answer\""
+    # O reforço só aparece para quem errar.
+    refute text =~ "REFORÇO"
+
+    assert %{"figure" => %{"type" => "fluxo", "items" => [_, %{"icon" => "livro"}]}} =
+             hd(lesson["blocks"])
 
     trail = profile |> conn_for() |> get("/api/school") |> json_response(200)
     assert %{"topic" => @topic, "status" => "em_andamento"} = trail["next"]
@@ -148,24 +181,49 @@ defmodule OneConc.SchoolTest do
     assert trail["forecast"]["confidence"] == "baixa"
   end
 
-  test "mini tarefa: erro dá dica, segundo erro explica, e não há terceira chance" do
+  test "errou: vem outra explicação e outra pergunta, até acabarem os reforços" do
     profile = user_fixture()
     %{"id" => id} = ready(profile)
-    [{"b1", task} | _] = Lesson.block_tasks(Repo.get!(Lesson, id))
-    wrong = if task["answer"] == [1], do: [2], else: [1]
+    [{"b1", questions}, {"b2", second} | _] = Lesson.pages(Repo.get!(Lesson, id))
+    assert ~w(b1 b1r1 b1r2) == Enum.map(questions, &elem(&1, 0))
+    right = Map.new(questions ++ second, fn {k, t} -> {k, t["answer"]} end)
+    wrong = fn key -> if right[key] == [1], do: [2], else: [1] end
+
+    # Não dá para pular para a pergunta do reforço.
+    assert profile
+           |> conn_for()
+           |> post("/api/school/lessons/#{id}/tasks/b1r1", %{answer: right["b1r1"]})
+           |> json_response(404)
 
     assert %{
              "done" => false,
-             "hint" => "Pense no conceito.",
-             "answer" => nil,
-             "explanation" => nil
-           } =
-             answer(profile, id, "b1", wrong)
+             "correct" => false,
+             "explanation" => "EXPLICAÇÃO-SECRETA",
+             "reinforcement" => %{
+               "explanation" => "REFORÇO 1" <> _,
+               "question" => %{"id" => "b1r1"} = next
+             }
+           } = answer(profile, id, "b1", wrong.("b1"))
 
-    assert %{"done" => true, "correct" => false, "explanation" => "EXPLICAÇÃO-SECRETA"} =
-             answer(profile, id, "b1", wrong)
+    refute Map.has_key?(next, "answer")
 
-    assert %{"correct" => false} = answer(profile, id, "b1", task["answer"])
+    # Clique repetido não gasta a pergunta seguinte.
+    assert %{"tries" => 1, "done" => false} = answer(profile, id, "b1", right["b1"])
+
+    assert %{"reinforcement" => %{"explanation" => "REFORÇO 2" <> _}} =
+             answer(profile, id, "b1r1", wrong.("b1r1"))
+
+    assert %{"done" => true, "correct" => false, "reinforcement" => nil, "answer" => [_]} =
+             answer(profile, id, "b1r2", wrong.("b1r2"))
+
+    # Acertou no reforço: a página termina com sucesso e a situação sobrevive a recarregar.
+    answer(profile, id, "b2", wrong.("b2"))
+
+    assert %{"done" => true, "correct" => true, "tries" => 2} =
+             answer(profile, id, "b2r1", right["b2r1"])
+
+    %{"lesson" => %{"blocks" => [_, page | _]}} = profile |> open() |> json_response(200)
+    assert %{"done" => true, "question" => %{"id" => "b2r1"}} = page["feedback"]
 
     # O desafio não pode ser corrigido tarefa por tarefa.
     assert profile
@@ -184,8 +242,8 @@ defmodule OneConc.SchoolTest do
     profile = user_fixture()
     %{"id" => id} = ready(profile)
 
-    for {task, t} <- Lesson.block_tasks(Repo.get!(Lesson, id)),
-        do: answer(profile, id, task, t["answer"])
+    for {page, [{_, t} | _]} <- Lesson.pages(Repo.get!(Lesson, id)),
+        do: answer(profile, id, page, t["answer"])
 
     assert %{"mode" => "aula", "passed" => false, "reviewAt" => nil, "tasks" => tasks} =
              finish(profile, id, %{})
@@ -238,6 +296,20 @@ defmodule OneConc.SchoolTest do
              profile |> open() |> json_response(503)
   end
 
+  test "reforço que repete a resposta da pergunta anterior é recusado" do
+    raw = raw_lesson()
+    same = fn b -> %{b | reinforcements: Enum.map(b.reinforcements, &%{&1 | task: b.task})} end
+
+    stub_ai(fn prompt ->
+      if prompt =~ "Confira com rigor esta aula",
+        do: solve(prompt, []),
+        else: %{raw | blocks: Enum.map(raw.blocks, same)}
+    end)
+
+    args = %{subject_id: @subject, topic: @topic, depth: "completa"}
+    assert {:cancel, _} = perform_job(CreateLesson, args)
+  end
+
   test "aula sem acentos é recusada antes de gastar a conferência" do
     stub_ai(fn prompt ->
       refute prompt =~ "Confira com rigor esta aula"
@@ -248,6 +320,38 @@ defmodule OneConc.SchoolTest do
     args = %{subject_id: @subject, topic: @topic, depth: "completa"}
     assert {:cancel, _} = perform_job(CreateLesson, args)
     assert Repo.aggregate(Lesson, :count) == 0
+  end
+
+  test "livros: disciplinas do plano e de base, e o capítulo de base não consulta o acervo" do
+    profile = user_fixture()
+
+    %{"books" => books} =
+      profile |> conn_for() |> get("/api/school/books") |> json_response(200)
+
+    assert Enum.any?(books, &(&1["id"] == @subject and &1["group"] == "edital"))
+    base = Enum.find(books, &(&1["id"] == "base-matematica"))
+    %{"topic" => topic, "status" => "nova"} = hd(base["topics"])
+    write_lessons()
+
+    open = fn ->
+      profile
+      |> conn_for()
+      |> post("/api/school/lessons", %{subjectId: "base-matematica", topic: topic})
+    end
+
+    assert open.() |> json_response(202)
+    [job] = all_enqueued(worker: CreateLesson)
+    assert :ok = perform_job(CreateLesson, job.args)
+    assert %{"lesson" => %{"sources" => []}} = open.() |> json_response(200)
+  end
+
+  test "aula no formato antigo é reescrita quando o aluno volta" do
+    profile = user_fixture()
+    %{"id" => id} = ready(profile)
+    content = Repo.get!(Lesson, id).content
+    Repo.update_all(Lesson, set: [content: Map.delete(content, "version")])
+    Repo.delete_all(Oban.Job)
+    assert %{"status" => "preparando"} = profile |> open() |> json_response(202)
   end
 
   test "aula some quando a lei usada deixa de valer, sem apagar o que o aluno aprendeu" do
@@ -311,12 +415,33 @@ defmodule OneConc.SchoolTest do
     assert build.(%{options: ["a", "a"]}) == nil
     assert build.(%{type: "julgar", correct: 3}) == nil
     assert build.(%{type: "redacao"}) == nil
+    # As opções são embaralhadas, então a explicação não pode citar a posição.
+    assert build.(%{explanation: "A alternativa correta é a terceira."}) == nil
+    assert build.(%{explanation: "A segunda alternativa está certa."}) == nil
+    assert build.(%{explanation: "Esta alternativa é a certa por ser típica."})
 
     assert %{"options" => options, "answer" => order} =
              build.(%{type: "ordenar", options: ~w(um dois tres)})
 
     assert Enum.map(order, &Enum.at(options, &1 - 1)) == ~w(um dois tres)
     refute order == [1, 2, 3]
+  end
+
+  test "quadrinho só com pessoas; com objeto falando, vira mapa" do
+    figure = fn who ->
+      Lesson.build_figure(%{
+        "type" => "cena",
+        "title" => "Conversa",
+        "items" => [
+          %{"icon" => "aluna", "label" => "Lia", "text" => "Oi."},
+          %{"icon" => "professora", "label" => who, "text" => "Olá."}
+        ]
+      })
+    end
+
+    assert %{"type" => "cena"} = figure.("Professora")
+    assert %{"type" => "mapa", "items" => [%{"icon" => "livro"} | _]} = figure.("Porta 80")
+    assert Lesson.build_figure(%{"type" => "foto", "title" => "x", "items" => []}) == nil
   end
 
   test "tutor desligado recusa sem gastar IA, e o site fica sabendo" do

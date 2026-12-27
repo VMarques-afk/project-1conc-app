@@ -9,7 +9,6 @@ import {
 } from './RouteGuards.tsx';
 import { LandingPage } from '../pages/public/LandingPage.tsx';
 import { LoginPage } from '../pages/public/LoginPage.tsx';
-import { ResetPasswordPage } from '../pages/public/ResetPasswordPage.tsx';
 import { OnboardingWizardPage } from '../pages/onboarding/OnboardingWizardPage.tsx';
 import { ExamRunnerPage } from '../pages/exam/ExamRunnerPage.tsx';
 import { ExamResultPage } from '../pages/exam/ExamResultPage.tsx';
@@ -53,7 +52,8 @@ export const appRouter = createBrowserRouter([
       },
       {
         path: '/redefinir-senha',
-        element: <ResetPasswordPage />,
+        // Senhas desativadas por enquanto; a tela continua em ResetPasswordPage.tsx.
+        element: <Navigate to="/login" replace />,
       },
     ],
   },

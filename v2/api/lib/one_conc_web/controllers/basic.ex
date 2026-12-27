@@ -12,6 +12,18 @@ defmodule OneConcWeb.HealthController do
   end
 end
 
+defmodule OneConcWeb.SessionController do
+  @moduledoc "Entrada só com o e-mail. Sem cadastro, ou fora do ambiente local, o site usa o link."
+  use OneConcWeb.Controller
+
+  def create(conn, params) do
+    case OneConc.Auth.email_login(params["email"]) do
+      {:ok, id, token} -> Json.ok(conn, %{registered: true, user_id: id, token: token})
+      :not_registered -> Json.ok(conn, %{registered: false})
+    end
+  end
+end
+
 defmodule OneConcWeb.StudentController do
   use OneConcWeb.Controller
   alias OneConc.Catalog.Blueprints

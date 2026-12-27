@@ -59,11 +59,15 @@ npm run dev
 
 A interface abre em `http://localhost:5173`.
 
-No Supabase, autorize também `http://localhost:5173/login` e `http://localhost:5173/redefinir-senha`. O banco local começa sem questões: elas são geradas quando há `GEMINI_API_KEY` no `.env`, ou podem ser copiadas do projeto atual (só leitura):
+No Supabase, autorize também `http://localhost:5173/login`. As senhas estão desativadas no site por enquanto: no ambiente local (`EMAIL_ONLY_LOGIN` no `docker-compose.yml`), quem já tem cadastro entra só com o e-mail e quem não tem recebe um link. Fora dele, todos entram pelo link. O painel de administrador sempre exige o link. O banco local começa sem questões: elas são geradas quando há `GEMINI_API_KEY` no `.env`, ou podem ser copiadas do projeto atual (só leitura):
 
 ```bash
 docker compose exec -e LEGACY_SUPABASE_URL=https://PROJETO-ATUAL.supabase.co -e LEGACY_SUPABASE_KEY=CHAVE-PUBLICAVEL api bin/one_conc eval OneConc.Release.import_legacy
 ```
+
+### Livros didáticos
+
+Cada tópico é um capítulo de livro ilustrado, usado em **Materiais** e em **Minha trilha**. A IA escreve o texto, as perguntas e a descrição das figuras (`school/writer.ex`); os desenhos são feitos no site (`web/src/components/study/book`). Quem erra a pergunta da página recebe um reforço e outra pergunta. Ao mudar o formato, aumente `@version` em `school/lesson.ex`: os capítulos antigos são reescritos quando alguém os abre.
 
 ### Testes
 
@@ -85,8 +89,8 @@ O GitHub roda os mesmos testes a cada envio que altere `v2/`.
 
 Crie um projeto **novo** na região São Paulo. As migrações se recusam a rodar em um banco que já tenha as tabelas do projeto atual.
 
-1. Em **Authentication → URL Configuration**, coloque o endereço do site e autorize `https://SEU-SITE/login` e `https://SEU-SITE/redefinir-senha`.
-2. Em **Authentication**, mantenha a confirmação de e-mail ligada, use senha mínima de 8 caracteres e configure um SMTP próprio.
+1. Em **Authentication → URL Configuration**, coloque o endereço do site e autorize `https://SEU-SITE/login`.
+2. Em **Authentication**, mantenha a confirmação de e-mail ligada e configure um SMTP próprio. Sem ele, os links de entrada quase não são enviados: o e-mail padrão do Supabase é só para testes.
 3. Em **Connect**, copie o endereço do **Session pooler** (porta 5432). Não use o Transaction pooler (porta 6543), que é incompatível com as tarefas agendadas.
 4. Em **Database → Settings → SSL**, baixe o certificado.
 

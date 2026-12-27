@@ -12,14 +12,14 @@ defmodule OneConc.Workers.CreateLesson do
   require Logger
   alias OneConc.Catalog.Blueprints
   alias OneConc.School
-  alias OneConc.School.Writer
+  alias OneConc.School.{Books, Writer}
 
   @impl true
   def timeout(_job), do: :timer.minutes(8)
 
   @impl true
   def perform(%{args: %{"subject_id" => id, "topic" => topic, "depth" => depth} = args}) do
-    subject = Blueprints.subject(id)
+    subject = Blueprints.subject(id) || Books.base_subject(id)
     purpose = if args["stock"], do: "aulas_estoque", else: "aulas"
 
     if School.find(id, topic, depth) do

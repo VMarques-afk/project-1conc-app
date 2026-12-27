@@ -4,6 +4,7 @@ defmodule OneConc.Study do
   alias OneConc.Catalog.Blueprints
   alias OneConc.Exams.{Attempt, Contests, Slots}
   alias OneConc.{Progress, Repo, Students}
+  alias OneConc.School.Books
   alias OneConc.Study.{Cards, Plan}
 
   @history 20
@@ -84,7 +85,7 @@ defmodule OneConc.Study do
 
   @doc "Soma tempo de estudo. O navegador envia aos poucos, para nada se perder ao fechar a página."
   def add_time(profile, subject_id, seconds) when is_integer(seconds) and seconds > 0 do
-    if subject_id in subject_ids(profile) do
+    if subject_id in subject_ids(profile) or Books.base_subject(subject_id) != nil do
       Repo.query!(
         """
         insert into study_time (user_id, day, subject_id, seconds) values ($1, $2, $3, $4)

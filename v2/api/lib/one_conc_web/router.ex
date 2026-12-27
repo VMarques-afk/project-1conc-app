@@ -23,6 +23,11 @@ defmodule OneConcWeb.Router do
   end
 
   scope "/api", OneConcWeb do
+    pipe_through :api
+    post "/auth/email", SessionController, :create
+  end
+
+  scope "/api", OneConcWeb do
     pipe_through [:api, :authenticated]
 
     get "/me", StudentController, :me
@@ -36,6 +41,7 @@ defmodule OneConcWeb.Router do
     put "/study/cards/:id", StudyController, :rate
 
     get "/school", SchoolController, :show
+    get "/school/books", SchoolController, :books
     post "/school/lessons", SchoolController, :open
     post "/school/lessons/:id/tasks/:task_id", SchoolController, :answer
     post "/school/lessons/:id/finish", SchoolController, :finish

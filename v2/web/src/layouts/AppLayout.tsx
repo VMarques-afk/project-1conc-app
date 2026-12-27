@@ -142,23 +142,13 @@ export function AppLayout() {
       label: 'Materiais',
       basePath: '/materiais',
       icon: BookOpen,
-      windowTitle: 'Biblioteca Enxuta de Estudo',
-      windowSubtitle: 'Conteúdo direto ao ponto para corrigir lacunas reais',
+      windowTitle: 'Livros didáticos',
+      windowSubtitle: 'Cada matéria ensinada do começo, com figuras e perguntas',
       items: [
         {
-          label: 'Acervo Completo',
-          description: 'Resumos cirúrgicos, mapas mentais e leis esquematizadas.',
+          label: 'Minha estante',
+          description: 'Livros do seu edital e reforço da base escolar.',
           to: '/materiais',
-        },
-        {
-          label: 'Resumos Cirúrgicos',
-          description: 'Leitura de 8 a 12 min focada em incidência da banca.',
-          to: '/materiais?tipo=Resumo',
-        },
-        {
-          label: 'Mapas Mentais & Leis',
-          description: 'Revisão visual rápida para fixação de véspera.',
-          to: '/materiais?tipo=Mapa',
         },
       ],
     },

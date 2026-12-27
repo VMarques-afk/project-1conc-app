@@ -5,6 +5,8 @@ defmodule OneConcWeb.SchoolController do
 
   def show(conn, _params), do: Json.ok(conn, School.trail(conn.assigns.profile))
 
+  def books(conn, _params), do: Json.ok(conn, %{books: School.books(conn.assigns.profile)})
+
   def open(conn, params) do
     case School.open(conn.assigns.profile, params["subjectId"], params["topic"]) do
       {:ok, :preparing} ->
@@ -31,7 +33,6 @@ defmodule OneConcWeb.SchoolController do
   # O gabarito das tarefas nunca sai daqui antes da hora.
   defp view(lesson, progress) do
     content = lesson.content
-    tasks = Map.new(Lesson.block_tasks(lesson))
 
     %{
       id: lesson.id,
@@ -46,25 +47,22 @@ defmodule OneConcWeb.SchoolController do
       blocks:
         for {block, n} <- Enum.with_index(content["blocks"], 1) do
           id = "b#{n}"
-          task = tasks[id]
 
           %{
             title: block["title"],
+            opening: block["opening"],
             explanation: block["explanation"],
+            figure: block["figure"],
             example: block["example"],
-            task: task && public(id, task),
-            feedback:
-              if(task && progress.answers[id],
-                do: School.feedback(task, progress.answers[id])
-              )
+            terms: block["terms"],
+            remember: block["remember"],
+            task: Lesson.public(id, block["task"]),
+            feedback: School.feedback(lesson, id, progress.answers[id])
           }
         end,
-      challenge: for({id, task} <- Lesson.challenge_tasks(lesson), do: public(id, task))
+      challenge: for({id, task} <- Lesson.challenge_tasks(lesson), do: Lesson.public(id, task))
     }
   end
-
-  defp public(id, task),
-    do: %{id: id, type: task["type"], prompt: task["prompt"], options: task["options"]}
 
   defp user_id(conn), do: conn.assigns.user.id
 end

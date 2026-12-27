@@ -42,12 +42,47 @@ export interface LessonTask {
   options: string[];
 }
 
-export interface TaskFeedback {
+export type FigurePerson =
+  | 'professora'
+  | 'aluno'
+  | 'aluna'
+  | 'policial'
+  | 'juiza'
+  | 'advogado'
+  | 'servidora'
+  | 'medico'
+  | 'cidadao'
+  | 'cidada';
+
+export interface FigureItem {
+  /** Em "cena", uma pessoa; nas demais figuras, um objeto. */
+  icon: string;
+  label: string;
+  text: string;
+}
+
+export interface BookFigure {
+  type: 'fluxo' | 'ciclo' | 'lados' | 'mapa' | 'linha_do_tempo' | 'piramide' | 'cena';
+  title: string;
+  items: FigureItem[];
+}
+
+/** Situação de uma página: a última pergunta respondida e, se errou, o próximo reforço. */
+export interface PageFeedback {
   done: boolean;
   correct: boolean;
-  answer: number[] | null;
-  explanation: string | null;
-  hint: string | null;
+  tries: number;
+  question: LessonTask;
+  answer: number[];
+  explanation: string;
+  reinforcement: { explanation: string; example: string; question: LessonTask } | null;
+}
+
+export interface Book {
+  id: string;
+  name: string;
+  group: 'edital' | 'base';
+  topics: Array<{ topic: string; status: TopicStatus }>;
 }
 
 export interface Lesson {
@@ -62,10 +97,14 @@ export interface Lesson {
   sources: string[];
   blocks: Array<{
     title: string;
+    opening: string;
     explanation: string;
+    figure: BookFigure | null;
     example: string;
-    task: LessonTask | null;
-    feedback: TaskFeedback | null;
+    terms: Array<{ term: string; meaning: string }>;
+    remember: string;
+    task: LessonTask;
+    feedback: PageFeedback | null;
   }>;
   challenge: LessonTask[];
 }
