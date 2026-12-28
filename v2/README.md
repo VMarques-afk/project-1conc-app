@@ -22,6 +22,7 @@ limite diário ficam em `question_stock`, em `api/config/config.exs`. Cada concu
 
 ## O que mudou em relação ao projeto atual
 
+- **Jornal.** A cada 2 horas a API lê os RSS da Agência Brasil, da Câmara e do Senado, que autorizam a reprodução com citação da fonte. Guarda só a abertura do texto e o link; foto, apenas com crédito das próprias agências. Não usa IA.
 - **Provas no servidor.** Montagem, cronômetro, nota e penalidade são da API. O gabarito só chega ao navegador depois da entrega. Recarregar a página continua a prova.
 - **Motor adaptativo em uso.** As mesmas fórmulas foram portadas para Elixir e comparadas com o motor em TypeScript em 30 cenários. O painel, o treino orientativo e o caderno de erros usam esse resultado.
 - **IA conferida.** Cada questão gerada é resolvida uma segunda vez sem ver o gabarito; se a resposta divergir, é descartada. Redação sem nota válida mostra erro em vez de nota inventada. Há limite diário de uso por aluno.

@@ -54,6 +54,7 @@ config :one_conc, Oban,
        {"*/10 * * * *", OneConc.Workers.EmbedLibrary},
        {"40 7 * * *", OneConc.Workers.SyncLaws},
        {"15 */4 * * *", OneConc.Workers.LawPulse},
+       {"35 */2 * * *", OneConc.Workers.FetchNews},
        {"20 9 * * 1", OneConc.Workers.WeeklyScout}
      ]}
   ]

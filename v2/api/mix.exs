@@ -15,7 +15,7 @@ defmodule OneConc.MixProject do
   end
 
   def application,
-    do: [mod: {OneConc.Application, []}, extra_applications: [:logger, :runtime_tools]]
+    do: [mod: {OneConc.Application, []}, extra_applications: [:logger, :runtime_tools, :xmerl]]
 
   def cli, do: [preferred_envs: [precommit: :test]]
 

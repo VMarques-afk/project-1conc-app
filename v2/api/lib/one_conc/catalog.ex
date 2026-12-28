@@ -1,8 +1,8 @@
 defmodule OneConc.Catalog do
-  @moduledoc "Editais e atualizações de lei já publicados."
+  @moduledoc "Editais, atualizações de lei e notícias já publicados."
   import Ecto.Query
   alias OneConc.Catalog.Blueprints
-  alias OneConc.Repo
+  alias OneConc.{News, Repo}
 
   @tracks %{
     "direito" => ["tribunais_juridico", "administrativo_previdenciario"],
@@ -11,6 +11,9 @@ defmodule OneConc.Catalog do
   }
 
   @status %{"aberto" => "Aberto", "previsto" => "Previsto", "historico" => "Histórico"}
+
+  @news_sections %{"governo" => "Legislação", "concursos" => "Editais & Bancas"}
+  @no_photo %{source: nil, paragraphs: [], image_url: nil, image_credit: nil}
 
   @law_patterns %{
     "direito" =>
@@ -53,6 +56,10 @@ defmodule OneConc.Catalog do
     end)
   end
 
+  @doc """
+  Tudo o que o jornal mostra, do mais novo para o mais antigo. `kind` diz de onde veio:
+  lei revisada, notícia de agência pública ou edital do catálogo (a data dele é a do cadastro).
+  """
   def journal(area) do
     laws =
       from(a in "legislative_daily_alerts",
@@ -74,7 +81,12 @@ defmodule OneConc.Catalog do
       |> Repo.all()
       |> Enum.filter(&affects?(&1, area))
       |> Enum.take(30)
-      |> Enum.map(&(&1 |> Map.delete(:topics) |> Map.put(:section, "Legislação")))
+      |> Enum.map(fn law ->
+        law
+        |> Map.delete(:topics)
+        |> Map.merge(%{kind: "lei", section: "Legislação"})
+        |> Map.merge(@no_photo)
+      end)
 
     editais =
       area
@@ -83,6 +95,7 @@ defmodule OneConc.Catalog do
       |> Enum.map(fn e ->
         %{
           id: "edital-#{e.id}",
+          kind: "edital",
           norm_identifier: e.slug,
           title: "#{e.organ} (#{e.exam_year}) — #{e.status}",
           section: "Editais & Bancas",
@@ -94,9 +107,28 @@ defmodule OneConc.Catalog do
           published_at_ms: DateTime.to_unix(e.discovered_at, :millisecond),
           tags: Enum.take(e.key_subjects, 3)
         }
+        |> Map.merge(@no_photo)
       end)
 
-    Enum.sort_by(laws ++ editais, & &1.published_at_ms, :desc)
+    (laws ++ editais ++ news(area))
+    |> Enum.sort_by(& &1.published_at_ms, :desc)
+    |> News.prioritize()
+  end
+
+  defp news(area) do
+    for item <- News.list(area) do
+      {published_at, item} = Map.pop!(item, :published_at)
+
+      Map.merge(item, %{
+        kind: "noticia",
+        section: @news_sections[item.section],
+        norm_identifier: item.source,
+        previous_rule: nil,
+        new_rule: nil,
+        published_at_ms: DateTime.to_unix(published_at, :millisecond),
+        tags: []
+      })
+    end
   end
 
   defp affects?(law, area) do

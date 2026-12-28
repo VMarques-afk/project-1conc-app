@@ -187,18 +187,18 @@ export function AppLayout() {
       windowSubtitle: 'Mudanças de leis, decisões e bancas ligadas ao seu concurso',
       items: [
         {
-          label: 'Edição Completa de Hoje',
-          description: 'Manchetes, análises e atualizações da sua trilha.',
+          label: 'Edição de Hoje',
+          description: 'Notícias da sua área, com as prioridades do momento.',
           to: '/jornal',
         },
         {
-          label: 'Legislação & Jurisprudência',
-          description: 'Mudanças normativas e decisões que caem em prova.',
+          label: 'Governo e Leis',
+          description: 'Mudanças de lei e decisões ligadas ao que cai na prova.',
           to: '/jornal?secao=Legislação',
         },
         {
-          label: 'Bancas & Tendências',
-          description: 'Como as bancas estão cobrando os temas recentes.',
+          label: 'Concursos e Bancas',
+          description: 'Vagas, prazos e resultados de concursos.',
           to: '/jornal?secao=Bancas',
         },
       ],

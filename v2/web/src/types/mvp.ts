@@ -261,13 +261,22 @@ export interface ContestExam {
 
 export interface LiveJournalItem {
   id: string;
+  kind: 'lei' | 'noticia' | 'edital';
   normIdentifier: string;
   title: string;
   section: 'Legislação' | 'Editais & Bancas';
   summary: string;
+  /** Abertura do texto original, já sem marcação. */
+  paragraphs: string[];
   previousRule: string | null;
-  newRule: string;
+  newRule: string | null;
   officialUrl: string | null;
+  /** Agência que publicou; nas leis revisadas e nos editais, nulo. */
+  source: string | null;
+  imageUrl: string | null;
+  imageCredit: string | null;
+  /** Por que merece destaque agora ("Prazo", "Regra nova"...). */
+  priority: string | null;
   publishedAtMs: number;
   tags: string[];
 }

@@ -16,6 +16,7 @@ config :one_conc,
   supabase_url: "https://teste.supabase.co",
   supabase_jwt_secret: "segredo-apenas-de-teste-com-mais-de-32-bytes",
   tutor_enabled: true,
+  news_delay_ms: 0,
   gemini_api_key: "chave-de-teste",
   cors_origins: ["http://localhost:5173"],
   req_options: [plug: {Req.Test, OneConc.HTTP}, retry: false]
