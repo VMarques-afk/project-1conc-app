@@ -5,7 +5,7 @@ defmodule OneConc.SecurityTest do
              catalog_exam_editais legislative_daily_alerts news_items student_study_profiles user_attempt_telemetry
              study_time study_cards study_card_reviews tutor_messages
              exam_agents exam_agent_runs ai_usage_events past_exams lessons lesson_progress
-             course_plans placements
+             course_plans placements confirmations content_revisions
              board_style_profiles autonomous_scout_runs topic_collective_aggregates oban_jobs)
 
   describe "token" do

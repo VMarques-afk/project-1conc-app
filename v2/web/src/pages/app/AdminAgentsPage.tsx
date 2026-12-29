@@ -13,6 +13,7 @@ const small =
 
 const PURPOSE: Record<string, string> = {
   questoes: 'Questões (estoque)',
+  confirmacao: 'Motor de confirmação',
   provas: 'Questões (aluno esperando)',
   aulas: 'Aulas (aluno esperando)',
   aulas_estoque: 'Aulas (adiantadas)',
@@ -72,6 +73,8 @@ function Brain() {
         </div>
       )}
 
+      <Confirmation confirmation={data.confirmation} />
+
       <Spending spending={data.spending} />
 
       <section className="space-y-4">
@@ -87,6 +90,72 @@ function Brain() {
 
       <Students students={data.students} />
     </div>
+  );
+}
+
+const FAILURE: Record<string, string> = {
+  sem_fonte: 'sem fonte oficial no acervo',
+  fonte_nao_prova: 'a fonte não prova a resposta',
+  afirmacao_sem_apoio: 'parte da afirmação não está na lei',
+  contradiz_a_lei: 'diz algo diferente da lei',
+  trecho_inventado: 'citação que não existe',
+  ambigua: 'mais de uma resposta possível',
+  gabarito_divergente: 'gabarito diferente da prova',
+  calculo_nao_fecha: 'o cálculo não fecha',
+  fora_do_alcance: 'tipo de questão que o motor ainda não resolve',
+  letra_trocada: 'letra trocada no comentário',
+  artigo_inexistente: 'artigo que não existe',
+  comentario_errado: 'comentário errado',
+};
+
+function Confirmation({ confirmation }: { confirmation: BrainOverview['confirmation'] }) {
+  const { subjects, withoutMotor } = confirmation;
+
+  return (
+    <section className={card}>
+      <h2 className="text-lg font-bold text-[var(--ink-primary)]">Motor de confirmação</h2>
+      <p className="mt-1 max-w-3xl text-sm text-[var(--ink-secondary)]">
+        Em observação: registra o que liberaria e o que bloquearia, sem mudar nada para o aluno.
+      </p>
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full min-w-[640px] text-left text-sm tabular-nums">
+          <thead className="text-xs text-[var(--ink-secondary)]">
+            <tr>
+              <th className="py-2 pr-4 font-semibold">Matéria</th>
+              <th className="py-2 pr-4 text-right font-semibold">Conferidas</th>
+              <th className="py-2 pr-4 text-right font-semibold">Liberaria</th>
+              <th className="py-2 pr-4 text-right font-semibold">Bloquearia</th>
+              <th className="py-2 font-semibold">Motivos</th>
+            </tr>
+          </thead>
+          <tbody>
+            {subjects.map((s) => (
+              <tr key={s.id} className="border-t border-[var(--border-subtle)] align-top">
+                <td className="py-2 pr-4 font-semibold">{s.name}</td>
+                <td className="py-2 pr-4 text-right">
+                  {s.checked} de {s.total}
+                </td>
+                <td className="py-2 pr-4 text-right">{s.released}</td>
+                <td className="py-2 pr-4 text-right">{s.checked - s.released}</td>
+                <td className="py-2 text-[var(--ink-secondary)]">
+                  {s.errors.map((e) => `${FAILURE[e.type] ?? e.type} (${e.count})`).join('; ')}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {withoutMotor.length > 0 && (
+        <details className="mt-4 text-sm">
+          <summary className="cursor-pointer font-semibold text-[var(--accent)]">
+            Matérias ainda sem motor ({withoutMotor.length})
+          </summary>
+          <p className="mt-2 text-[var(--ink-secondary)]">
+            {withoutMotor.map((s) => `${s.name} (${s.total})`).join('; ')}
+          </p>
+        </details>
+      )}
+    </section>
   );
 }
 

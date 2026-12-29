@@ -24,6 +24,8 @@ config :one_conc,
   ai_verifier_models: ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"],
   # Questões por disciplina e formato, e lotes por dia (cada lote usa 2 pedidos e 1 vetor).
   question_stock: %{target: 20, daily_batches: 120},
+  # Motor de confirmação: lotes de 5 questões por dia, com até 2 pedidos cada.
+  confirmation: %{daily_batches: 100},
   # Vetores das leis: por rodada (a cada 10 minutos) e por dia.
   library_embeddings: %{batch: 40, daily: 800},
   # Espera, em ms, entre rodadas de um trabalho em segundo plano com a IA sobrecarregada.
@@ -42,7 +44,7 @@ config :one_conc, OneConcWeb.Endpoint,
 
 config :one_conc, Oban,
   repo: OneConc.Repo,
-  queues: [exams: 5, lessons: 2, content: 1, stock: 1, maintenance: 1],
+  queues: [exams: 5, lessons: 2, content: 1, stock: 1, confirmation: 1, maintenance: 1],
   plugins: [
     {Oban.Plugins.Pruner, max_age: 60 * 60 * 24 * 14},
     {Oban.Plugins.Lifeline, rescue_after: :timer.minutes(15)},
@@ -54,6 +56,7 @@ config :one_conc, Oban,
        {"2-59/5 * * * *", OneConc.Workers.StockLessons},
        {"1-59/4 * * * *", OneConc.Workers.StockCards},
        {"*/10 * * * *", OneConc.Workers.EmbedLibrary},
+       {"6-59/10 * * * *", OneConc.Workers.ConfirmContent},
        {"40 7 * * *", OneConc.Workers.SyncLaws},
        {"15 */4 * * *", OneConc.Workers.LawPulse},
        {"35 */2 * * *", OneConc.Workers.FetchNews},

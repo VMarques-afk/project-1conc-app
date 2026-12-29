@@ -7,6 +7,7 @@ defmodule OneConc.Exams do
   """
   import Ecto.Query
   alias OneConc.Catalog.Blueprints
+  alias OneConc.Confirmation
   alias OneConc.Engine.{Behavior, Irt}
   alias OneConc.Exams.{Answer, Assembly, Attempt, Question, Scoring, Slots}
   alias OneConc.{Progress, Repo, Students}
@@ -146,6 +147,7 @@ defmodule OneConc.Exams do
       end)
 
     Repo.insert_all(Answer, rows)
+    Confirmation.request(questions)
     update!(attempt, status: "pronta", question_count: length(rows))
   end
 

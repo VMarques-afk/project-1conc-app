@@ -10,6 +10,13 @@ defmodule OneConc.AI do
 
   def configured?, do: is_binary(Application.get_env(:one_conc, :gemini_api_key))
 
+  @doc """
+  Modelos que podem conferir um conteúdo: nunca o que o escreveu, porque ele tende a repetir o
+  próprio engano. É melhor não conferir agora do que conferir a si mesmo.
+  """
+  def verifiers(writers),
+    do: Application.fetch_env!(:one_conc, :ai_verifier_models) -- List.wrap(writers)
+
   @doc "Pede uma resposta em JSON. Devolve `{:ok, dados, modelo}`."
   def json(parts, opts \\ []) do
     with {:ok, text, model} <- generate(parts, Keyword.put(opts, :mime, "application/json")),

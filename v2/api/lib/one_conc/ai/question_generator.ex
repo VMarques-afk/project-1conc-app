@@ -14,13 +14,14 @@ defmodule OneConc.AI.QuestionGenerator do
   require Logger
   alias OneConc.Agents.{Manager, Rules}
   alias OneConc.AI
+  alias OneConc.Confirmation
+  alias OneConc.Confirmation.Commentary
   alias OneConc.Content.Knowledge
   alias OneConc.Exams.Question
   alias OneConc.Repo
 
   @batch 10
   @question_fields %{
-    topic: :string,
     statement: :string,
     options: {:list, %{id: :string, text: :string}},
     correctOptionId: :string,
@@ -60,7 +61,9 @@ defmodule OneConc.AI.QuestionGenerator do
     with {:ok, %{"questions" => raw}, model} when is_list(raw) <-
            AI.json([%{text: prompt(target, subject, topics, sources, attempt, count)}],
              temperature: 0.6,
-             schema: AI.list_schema(:questions, @question_fields),
+             # A lista fechada impede que um nome quase igual descarte o lote inteiro.
+             schema:
+               AI.list_schema(:questions, Map.put(@question_fields, :topic, {:enum, topics})),
              timeout: 50_000,
              purpose: meta[:purpose],
              agent_id: meta[:agent_id],
@@ -81,7 +84,7 @@ defmodule OneConc.AI.QuestionGenerator do
 
       obedient = follow_rules(drafts, agent, subject.id)
 
-      with {:ok, approved} <- verify(obedient, meta) do
+      with {:ok, approved} <- verify(obedient, model, meta) do
         if agent, do: Manager.record_run(agent.id, subject.id, length(raw), length(approved))
         {:ok, insert_new(approved)}
       end
@@ -153,7 +156,7 @@ defmodule OneConc.AI.QuestionGenerator do
       statement: raw["statement"],
       options: options,
       correct_option_ids: List.wrap(correct),
-      official_commentary: raw["commentary"],
+      official_commentary: commentary(raw, attempt.question_format, correct),
       origin: "ia",
       review_status: "verificada_auto",
       area: subject.area,
@@ -167,6 +170,13 @@ defmodule OneConc.AI.QuestionGenerator do
 
   defp build(_raw, _target, _subject, _topics, _sources, _attempt, _model),
     do: Question.changeset(%{})
+
+  # As opções acabaram de mudar de letra; o comentário precisa acompanhar.
+  defp commentary(%{"commentary" => text} = raw, format, correct)
+       when is_binary(text) and is_binary(correct) and format != "true_false_penalty",
+       do: Commentary.relabel(text, correct, raw["correctOptionId"])
+
+  defp commentary(raw, _format, _correct), do: raw["commentary"]
 
   defp arrange("true_false_penalty", _options, correct),
     do: {[%{"id" => "C", "text" => "Certo"}, %{"id" => "E", "text" => "Errado"}], correct}
@@ -185,11 +195,10 @@ defmodule OneConc.AI.QuestionGenerator do
 
   defp arrange(_format, _options, correct), do: {[], correct}
 
-  defp verify([], _meta), do: {:ok, []}
+  defp verify([], _writer, _meta), do: {:ok, []}
 
-  defp verify(drafts, meta) do
+  defp verify(drafts, writer, meta) do
     questions = Enum.map(drafts, &Ecto.Changeset.apply_changes/1)
-    models = Application.fetch_env!(:one_conc, :ai_verifier_models)
 
     with {:ok, %{"answers" => answers}, _model} when is_list(answers) <-
            AI.json([%{text: verification_prompt(questions)}],
@@ -201,7 +210,9 @@ defmodule OneConc.AI.QuestionGenerator do
              thinking: "high",
              purpose: meta[:purpose],
              agent_id: meta[:agent_id],
-             models: models
+             # Sem um aluno esperando, vale aguardar o conferente ficar livre.
+             patience: if(meta[:purpose] == "questoes", do: 2, else: 0),
+             models: AI.verifiers(writer)
            ) do
       by_number = for %{"number" => n} = answer <- answers, into: %{}, do: {n, answer}
 
@@ -250,14 +261,27 @@ defmodule OneConc.AI.QuestionGenerator do
     Regras:
     - Uma única resposta correta, sem ambiguidade e conforme a legislação vigente.
     - Não invente lei, súmula, artigo ou decisão. Na dúvida, cobre outro ponto.
-    - Em "commentary", justifique o gabarito e explique a pegadinha.
+    - Em "commentary", justifique o gabarito e explique a pegadinha. Nunca cite a letra de uma
+      alternativa, porque a ordem muda: diga o que ela afirma.
     - Baseie-se nas fontes abaixo sempre que elas tratarem do tópico.
     - Em "sources", informe os números das fontes que você usou (lista vazia se nenhuma).
     #{avoid(subject, topics, attempt)}
+    #{lessons(subject)}
 
     FONTES:
     #{sources |> Enum.with_index(1) |> Enum.map_join("\n", fn {s, i} -> "[#{i}] #{s.source_reference}: #{s.content_excerpt}" end)}
     """
+  end
+
+  defp lessons(subject) do
+    case Confirmation.lessons(subject.id) do
+      [] ->
+        ""
+
+      errors ->
+        "- O motor de confirmação bloqueou questões desta matéria por erros assim. Não os repita:\n" <>
+          Enum.map_join(errors, "\n", &"  * #{&1}")
+    end
   end
 
   # Sem isto, lotes seguidos do mesmo tópico repetem as mesmas ideias.

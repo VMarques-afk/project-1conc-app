@@ -72,6 +72,16 @@ Cada tópico é um capítulo de livro ilustrado, usado em **Materiais** e em **M
 
 **Professor.** Cada tópico tem três níveis: Fundamentos, Aprofundamento e Nível de prova. O Professor (`school/professor.ex`, sem IA) mede o aluno pelas últimas respostas da matéria, escolhe o nível inicial, libera o seguinte quando o desafio é vencido e sugere voltar quando o aluno trava. O nivelamento (`school/placement.ex`) faz 10 perguntas do próprio banco, que se ajustam às respostas. A IA escreve um plano de ensino por tópico (`school/syllabus.ex`) e, a partir dele, os capítulos; um segundo modelo confere tudo, e o que ele reprova é reescrito ou descartado.
 
+### Motor de confirmação
+
+Barreira do Cérebro contra informação falsa ou inventada (`confirmation.ex` e `confirmation/`). Cada matéria tem o seu motor, com regras e limites próprios, em `confirmation/motors.ex`. Cinco checagens valem 1 ou 0 (fonte, trecho, prova, gabarito e comentário); um único zero bloqueia.
+
+- **Direito:** um modelo que não escreveu a questão responde sem ver o gabarito, copia o trecho da lei e desmembra a afirmação; o código confere se cada trecho existe. O que passa enfrenta uma contestação: a IA tenta derrubar a resposta com as palavras da própria lei.
+- **Raciocínio Lógico:** a IA só traduz o enunciado; quem resolve é o código, com tabela-verdade e contas exatas.
+- **Carimbo:** o parecer vale para uma versão exata do texto, da lei e das regras (`version`). Mudou algo, a conferência é refeita. As tabelas `confirmations` e `content_revisions` não aceitam alteração nem exclusão.
+
+**Provisório:** o motor só observa, e o resultado aparece em **Cérebro e agentes**. Falta dar motor às outras matérias, aos capítulos e aos cards, e só então ligar o bloqueio.
+
 ### Testes
 
 O banco de testes é o mesmo contêiner. Com Elixir 1.18 instalado, em `api/`:

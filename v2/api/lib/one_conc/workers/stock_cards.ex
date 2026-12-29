@@ -52,7 +52,7 @@ defmodule OneConc.Workers.StockCards do
   defp generate(subject, topic) do
     sources = Knowledge.search(subject.name, topic, 4)
 
-    with {:ok, %{"cards" => raw}, _model} when is_list(raw) <-
+    with {:ok, %{"cards" => raw}, writer} when is_list(raw) <-
            AI.json([%{text: prompt(subject, topic, sources)}],
              temperature: 0.5,
              purpose: "cards",
@@ -67,7 +67,7 @@ defmodule OneConc.Workers.StockCards do
              models: Application.fetch_env!(:one_conc, :ai_question_models)
            ),
          drafts = raw |> Enum.filter(&is_map/1) |> Enum.take(@batch),
-         {:ok, checked} <- verify(drafts) do
+         {:ok, checked} <- verify(drafts, writer) do
       saved = Enum.count(checked, &save(&1, subject, topic, sources))
       Logger.info("Cards criados: #{saved} de #{subject.name} (#{topic})")
       %{} |> new(schedule_in: 5) |> Oban.insert!()
@@ -104,9 +104,9 @@ defmodule OneConc.Workers.StockCards do
     )
   end
 
-  defp verify([]), do: {:ok, []}
+  defp verify([], _writer), do: {:ok, []}
 
-  defp verify(drafts) do
+  defp verify(drafts, writer) do
     items =
       drafts
       |> Enum.with_index(1)
@@ -129,7 +129,8 @@ defmodule OneConc.Workers.StockCards do
            schema: AI.list_schema(:cards, %{number: :integer, correct: :boolean}),
            thinking: "high",
            timeout: 50_000,
-           models: Application.fetch_env!(:one_conc, :ai_verifier_models)
+           patience: 2,
+           models: AI.verifiers(writer)
          ) do
       {:ok, %{"cards" => answers}, _model} when is_list(answers) ->
         good = for %{"number" => n, "correct" => true} <- answers, into: MapSet.new(), do: n

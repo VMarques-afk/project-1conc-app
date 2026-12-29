@@ -248,6 +248,20 @@ export interface BrainOverview {
     lessons: number;
     lastExamAt: string | null;
   }>;
+  confirmation: ConfirmationOverview;
+}
+
+/** O que o motor de confirmação liberaria e bloquearia. Por enquanto, ele só observa. */
+export interface ConfirmationOverview {
+  subjects: Array<{
+    id: string;
+    name: string;
+    total: number;
+    checked: number;
+    released: number;
+    errors: Array<{ type: string; count: number }>;
+  }>;
+  withoutMotor: Array<{ id: string; name: string; total: number }>;
 }
 
 export interface AgentForecast extends Forecast {

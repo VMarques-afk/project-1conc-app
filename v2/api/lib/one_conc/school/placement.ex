@@ -5,6 +5,7 @@ defmodule OneConc.School.Placement do
   """
   use OneConc.Schema
   import Ecto.Query
+  alias OneConc.Confirmation
   alias OneConc.Engine.Irt
   alias OneConc.Exams.{Answer, Question}
   alias OneConc.{Progress, Repo}
@@ -228,6 +229,7 @@ defmodule OneConc.School.Placement do
   # O que vai ao navegador.
   defp step(%{finished_at: nil} = placement) do
     question = placement |> questions() |> List.last()
+    Confirmation.request([question])
 
     %{
       status: "pergunta",

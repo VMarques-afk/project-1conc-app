@@ -6,6 +6,7 @@ defmodule OneConc.Agents.Brain do
   import Ecto.Query
   alias OneConc.Agents.{Agent, Manager}
   alias OneConc.AI.Spend
+  alias OneConc.Confirmation
   alias OneConc.Exams.{Attempt, Contests, Question}
   alias OneConc.{Repo, Students}
 
@@ -62,7 +63,8 @@ defmodule OneConc.Agents.Brain do
         week: Spend.summary(:purpose, 7),
         models: Spend.summary(:model, 7)
       },
-      students: students()
+      students: students(),
+      confirmation: Confirmation.overview()
     }
   end
 

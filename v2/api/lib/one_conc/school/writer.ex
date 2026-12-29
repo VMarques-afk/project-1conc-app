@@ -144,7 +144,7 @@ defmodule OneConc.School.Writer do
          {:ok, title, content} <- parse(raw, part),
          :ok <- check_length(content, part.format),
          :ok <- check_spelling(title, content),
-         {:ok, content} <- verify(content, purpose) do
+         {:ok, content} <- verify(content, model, purpose) do
       used =
         for index <- List.wrap(raw["sources"]),
             is_integer(index) and index > 0,
@@ -334,7 +334,7 @@ defmodule OneConc.School.Writer do
 
   # --- Conferência --------------------------------------------------------------------------
 
-  defp verify(content, purpose) do
+  defp verify(content, writer, purpose) do
     tasks = page_tasks(content) ++ Lesson.challenge_tasks(%Lesson{content: content})
 
     schema =
@@ -353,7 +353,7 @@ defmodule OneConc.School.Writer do
              timeout: 120_000,
              patience: 2,
              purpose: purpose,
-             models: Application.fetch_env!(:one_conc, :ai_verifier_models)
+             models: AI.verifiers(writer)
            ) do
       answers = for %{"id" => id} = answer <- answers, into: %{}, do: {id, answer}
 
