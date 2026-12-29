@@ -1,7 +1,26 @@
 import type { ContestExam } from './mvp.ts';
 
 export type LessonDepth = 'rapida' | 'completa' | 'detalhada';
-export type TopicStatus = 'nova' | 'em_andamento' | 'concluida' | 'dispensada' | 'revisar';
+export type TopicStatus =
+  | 'nova'
+  | 'em_andamento'
+  /** Venceu um nível e o próximo está liberado. */
+  | 'avancar'
+  | 'concluida'
+  | 'dispensada'
+  | 'revisar';
+
+/** 1 fundamentos, 2 aprofundamento, 3 nível de prova. */
+export type Level = 1 | 2 | 3;
+
+/** O que o Professor sabe do aluno em uma matéria. */
+export interface ProfessorView {
+  level: Level;
+  name: string;
+  /** Falso enquanto não há respostas suficientes para medir. */
+  measured: boolean;
+  reason: string;
+}
 
 export interface TrailTopic {
   subjectId: string;
@@ -14,6 +33,9 @@ export interface TrailTopic {
   /** Cabe no tempo que falta até a prova. */
   essential: boolean;
   status: TopicStatus;
+  /** Nível a estudar agora e os já vencidos. */
+  level: Level;
+  passed: Level[];
   score: number | null;
   reviewAt: string | null;
 }
@@ -26,7 +48,7 @@ export interface Forecast {
 }
 
 export interface Trail {
-  pace: { depth: LessonDepth; lessonMinutes: number; fits: number; topics: number; phase: string };
+  pace: { depth: LessonDepth; levels: number; lessonMinutes: number; fits: number; topics: number; phase: string };
   daysLeft: number | null;
   contest: Pick<ContestExam, 'id' | 'organ' | 'role' | 'board'> | null;
   forecast: Forecast;
@@ -82,7 +104,8 @@ export interface Book {
   id: string;
   name: string;
   group: 'edital' | 'base';
-  topics: Array<{ topic: string; status: TopicStatus }>;
+  professor: ProfessorView & { placement: boolean };
+  topics: Array<{ topic: string; status: TopicStatus; level: Level; passed: Level[] }>;
 }
 
 export interface Lesson {
@@ -90,6 +113,9 @@ export interface Lesson {
   subjectId: string;
   topic: string;
   depth: LessonDepth;
+  level: Level;
+  levelName: string;
+  professor: ProfessorView & { passed: Level[] };
   minutes: number;
   title: string;
   goal: string;
@@ -101,6 +127,9 @@ export interface Lesson {
     explanation: string;
     figure: BookFigure | null;
     example: string;
+    detail: string;
+    solved: { question: string; steps: string[]; conclusion: string } | null;
+    pitfall: string;
     terms: Array<{ term: string; meaning: string }>;
     remember: string;
     task: LessonTask;
@@ -114,6 +143,13 @@ export interface LessonResult {
   passed: boolean;
   score: number;
   reviewAt: string | null;
+  level: Level;
+  advice: {
+    action: 'avancar' | 'concluir' | 'estudar' | 'voltar' | 'rever';
+    level: Level;
+    pages: number[];
+    text: string;
+  };
   tasks: Array<{
     id: string;
     correct: boolean | null;
@@ -122,6 +158,38 @@ export interface LessonResult {
   }>;
   summary: string[];
 }
+
+export type PlacementStep =
+  | {
+      status: 'pergunta';
+      id: string;
+      number: number;
+      total: number;
+      question: {
+        id: string;
+        topic: string;
+        statement: string;
+        options: Array<{ id: string; text: string }>;
+      };
+    }
+  | {
+      status: 'resultado';
+      id: string;
+      level: Level;
+      levelName: string;
+      correct: number;
+      total: number;
+      review: Array<{
+        id: string;
+        topic: string;
+        statement: string;
+        options: Array<{ id: string; text: string }>;
+        selected: string | null;
+        correctOption: string;
+        correct: boolean;
+        commentary: string | null;
+      }>;
+    };
 
 // --- Administração --------------------------------------------------------------------------
 

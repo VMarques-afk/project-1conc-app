@@ -1,5 +1,5 @@
 defmodule OneConc.School.Progress do
-  @moduledoc "Situação do aluno em cada tópico da trilha."
+  @moduledoc "Situação do aluno em cada nível de cada tópico da trilha."
   use Ecto.Schema
 
   @primary_key false
@@ -7,6 +7,7 @@ defmodule OneConc.School.Progress do
     field :user_id, :binary_id, primary_key: true
     field :subject_id, :string, primary_key: true
     field :topic, :string, primary_key: true
+    field :level, :integer, primary_key: true, default: 1
     field :lesson_id, :binary_id
     field :status, :string, default: "em_andamento"
     field :answers, :map, default: %{}

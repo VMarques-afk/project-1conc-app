@@ -58,7 +58,19 @@ defmodule OneConc.AI do
       |> put_schema(opts[:schema])
       |> put_system(opts[:system])
 
-    try_models(models, body, opts, {:error, :ai_unavailable})
+    try_patiently(models, body, opts, Keyword.get(opts, :patience, 0))
+  end
+
+  # Trabalho em segundo plano pode esperar a sobrecarga passar (`patience`: novas rodadas).
+  defp try_patiently(models, body, opts, rounds) do
+    case try_models(models, body, opts, {:error, :ai_unavailable}) do
+      {:error, :ai_unavailable} when rounds > 0 ->
+        Process.sleep(Application.fetch_env!(:one_conc, :ai_overload_wait))
+        try_patiently(models, body, opts, rounds - 1)
+
+      result ->
+        result
+    end
   end
 
   # Sem o formato obrigatório, boa parte das listas longas volta com JSON quebrado.

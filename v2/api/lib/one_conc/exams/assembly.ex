@@ -7,6 +7,7 @@ defmodule OneConc.Exams.Assembly do
   alias OneConc.Catalog.Blueprints
   alias OneConc.Exams.{Answer, Question}
   alias OneConc.{Agents, Progress, Repo}
+  alias OneConc.School.Placement
 
   @repeat_after_days 45
   @level_difficulty %{"iniciante" => -0.8, "intermediario" => 0.0, "avancado" => 0.8}
@@ -186,6 +187,6 @@ defmodule OneConc.Exams.Assembly do
         where: t.user_id == ^user_id and t.started_at > ^since,
         distinct: true,
         select: a.question_id
-    )
+    ) ++ Placement.seen_question_ids(user_id)
   end
 end

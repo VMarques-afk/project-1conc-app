@@ -6,7 +6,7 @@ defmodule OneConc.Workers.CreateLesson do
     unique: [
       period: :infinity,
       states: [:available, :scheduled, :executing],
-      keys: [:subject_id, :topic, :depth]
+      keys: [:subject_id, :topic, :depth, :level]
     ]
 
   require Logger
@@ -15,17 +15,18 @@ defmodule OneConc.Workers.CreateLesson do
   alias OneConc.School.{Books, Writer}
 
   @impl true
-  def timeout(_job), do: :timer.minutes(8)
+  def timeout(_job), do: :timer.minutes(14)
 
   @impl true
   def perform(%{args: %{"subject_id" => id, "topic" => topic, "depth" => depth} = args}) do
     subject = Blueprints.subject(id) || Books.base_subject(id)
+    level = args["level"] || 1
     purpose = if args["stock"], do: "aulas_estoque", else: "aulas"
 
-    if School.find(id, topic, depth) do
+    if School.find(id, topic, depth, level) do
       :ok
     else
-      case Writer.write(subject, topic, depth, purpose) do
+      case Writer.write(subject, topic, depth, level, purpose) do
         {:ok, lesson} ->
           Logger.info("Aula criada: #{subject.name}, #{lesson.title}")
           :ok
@@ -44,6 +45,7 @@ defmodule OneConc.Workers.StockLessons do
   import Ecto.Query
   alias OneConc.AI
   alias OneConc.{Repo, School, Students}
+  alias OneConc.School.Professor
   alias OneConc.Workers.CreateLesson
 
   @ahead 3
@@ -68,17 +70,20 @@ defmodule OneConc.Workers.StockLessons do
       trail = School.trail(profile)
 
       trail.topics
-      |> Enum.filter(&(&1.status == "nova"))
+      |> Enum.filter(&(&1.status in ~w(nova avancar em_andamento)))
       |> Enum.take(@ahead)
       |> Enum.find_value(fn topic ->
         args = %{
           subject_id: topic.subject_id,
           topic: topic.topic,
-          depth: trail.pace.depth
+          depth: trail.pace.depth,
+          # Enquanto o aluno estuda um nível, o seguinte já vai sendo escrito.
+          level: if(topic.status == "em_andamento", do: topic.level + 1, else: topic.level)
         }
 
         # Uma tentativa recente, mesmo com falha, dá a vez para a próxima aula.
-        if School.find(args.subject_id, args.topic, args.depth) == nil and
+        if args.level <= if(trail.pace.levels == 1, do: topic.level, else: Professor.top()) and
+             School.find(args.subject_id, args.topic, args.depth, args.level) == nil and
              School.last_job(args) == nil,
            do: args
       end)

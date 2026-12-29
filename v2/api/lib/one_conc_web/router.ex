@@ -42,6 +42,8 @@ defmodule OneConcWeb.Router do
 
     get "/school", SchoolController, :show
     get "/school/books", SchoolController, :books
+    post "/school/placements", SchoolController, :start_placement
+    post "/school/placements/:id/answers", SchoolController, :answer_placement
     post "/school/lessons", SchoolController, :open
     post "/school/lessons/:id/tasks/:task_id", SchoolController, :answer
     post "/school/lessons/:id/finish", SchoolController, :finish

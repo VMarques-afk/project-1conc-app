@@ -1,6 +1,6 @@
 defmodule OneConc.School.Writer do
   @moduledoc """
-  Escreve uma aula a partir do acervo e só a grava se um segundo modelo, sem ver o gabarito,
+  Escreve um capítulo a partir do plano de ensino do tópico e do acervo, e só o grava se um segundo modelo, sem ver o gabarito,
   concordar com as explicações e resolver as tarefas com a mesma resposta.
   """
   import Ecto.Query
@@ -8,68 +8,141 @@ defmodule OneConc.School.Writer do
   alias OneConc.AI
   alias OneConc.Content.Knowledge
   alias OneConc.Repo
-  alias OneConc.School.Lesson
+  alias OneConc.School.{Accents, Lesson, Professor, Syllabus}
 
   @formats %{
     "rapida" => %{
-      blocks: 3,
-      challenge: 3,
-      sources: 4,
-      words: "90 a 130",
+      parts: 1,
+      blocks: 4,
+      challenge: 4,
+      sources: 5,
+      words: {90, 130},
       tone:
         "Vá direto ao que mais cai em prova: regra, exceção e pegadinha, sem perder a clareza."
     },
     "completa" => %{
-      blocks: 5,
+      parts: 2,
+      blocks: 3,
       challenge: 4,
       sources: 6,
-      words: "130 a 190",
+      words: {170, 240},
       tone: "Explique o porquê de cada regra e mostre como ela aparece em prova."
     },
     "detalhada" => %{
-      blocks: 6,
+      parts: 2,
+      blocks: 3,
       challenge: 5,
       sources: 8,
-      words: "180 a 260",
-      tone:
-        "Ensine desde o zero, como em uma escola: comece pela ideia mais simples, defina cada " <>
-          "termo novo, faça comparações do dia a dia e avance aos poucos até o nível da prova."
+      words: {250, 350},
+      tone: "Há tempo para ensinar com calma: explique cada passo do raciocínio."
     }
   }
+
+  @teaching %{
+    1 =>
+      "O aluno estuda sozinho e talvez nunca tenha visto o assunto. Comece pela ideia mais " <>
+        "simples, defina cada termo novo, faça comparações do dia a dia e avance aos poucos.",
+    2 =>
+      "O aluno já domina os fundamentos: não os repita, apenas parta deles. Trabalhe como um " <>
+        "professor universitário: requisitos, classificações, exceções, diferenças entre " <>
+        "institutos parecidos e o porquê de cada regra, sempre com clareza.",
+    3 =>
+      "O aluno já domina a teoria e quer passar na prova. Use casos que combinam vários pontos, " <>
+        "mostre como a banca transforma a regra em armadilha e ensine a resolver passo a passo."
+  }
+
+  # Texto muito abaixo do pedido é aula rasa, e não material de estudo.
+  @min_words 0.7
 
   # Menos que isto e a aula fica sem prática suficiente.
   @min_kept 0.6
   @min_challenge 2
-  @min_pages 3
+  @min_pages 2
 
   @doc "Uma aula reprovada na conferência é reescrita do zero uma vez."
-  def write(subject, topic, depth, purpose) do
+  def write(subject, topic, depth, level, purpose) do
     models = Application.fetch_env!(:one_conc, :ai_question_models)
 
-    # A segunda tentativa começa por outro modelo, que não tende a repetir o mesmo erro.
-    with {:error, reason} when reason in [:lesson_rejected, :invalid_ai_response] <-
-           attempt(subject, topic, depth, purpose, models),
-         do: attempt(subject, topic, depth, purpose, Enum.reverse(models))
+    with {:ok, plan} <- Syllabus.fetch(subject, topic, purpose) do
+      job = %{
+        subject: subject,
+        topic: topic,
+        depth: depth,
+        level: level,
+        format: Map.fetch!(@formats, depth),
+        plan: plan.levels,
+        purpose: purpose
+      }
+
+      # Em metades, cada página ganha espaço para ser ensinada de verdade, a conferência olha
+      # menos texto por vez e um erro só faz reescrever a metade dele.
+      parts =
+        job
+        |> parts()
+        |> Task.async_stream(&write_part(&1, models), timeout: :infinity)
+        |> Enum.map(fn {:ok, result} -> result end)
+
+      with nil <- Enum.find(parts, &match?({:error, _reason}, &1)),
+           do: parts |> Enum.map(&elem(&1, 1)) |> join(job) |> save()
+    end
   end
 
-  defp attempt(subject, topic, depth, purpose, models) do
-    format = Map.fetch!(@formats, depth)
+  defp parts(%{format: format} = job) do
+    pages = job.plan[to_string(job.level)]["pages"]
+
+    chunks = if format.parts == 1, do: [pages], else: Enum.chunk_every(pages, 3, 3, [])
+
+    for {chunk, index} <- Enum.with_index(chunks, 1) do
+      others = pages -- chunk
+      blocks = min(length(chunk), format.blocks)
+      Map.merge(job, %{pages: chunk, siblings: others, blocks: blocks, part: index})
+    end
+  end
+
+  # A segunda tentativa começa por outro modelo e sabe o que o conferente reprovou.
+  defp write_part(part, models) do
+    case attempt(part, models) do
+      {:error, {:wrong, problems}} ->
+        part |> Map.put(:problems, problems) |> attempt(Enum.reverse(models)) |> plain_error()
+
+      {:error, reason} when reason in [:lesson_rejected, :invalid_ai_response] ->
+        part |> attempt(Enum.reverse(models)) |> plain_error()
+
+      result ->
+        result
+    end
+  end
+
+  defp plain_error({:error, {:wrong, _problems}}), do: {:error, :lesson_rejected}
+  defp plain_error(result), do: result
+
+  defp attempt(part, models) do
+    %{subject: subject, topic: topic, purpose: purpose} = part
 
     # O acervo é de leis: para os livros de base, só atrapalharia.
     sources =
-      if subject.area == "base",
+      if subject.area == "base" or part.plan["law"] == false,
         do: [],
-        else: Knowledge.search(subject.name, topic, format.sources, purpose: purpose)
+        else:
+          Knowledge.search(
+            subject.name,
+            Enum.join([topic | Enum.map(part.pages, & &1["title"])], ". "),
+            part.format.sources,
+            purpose: purpose
+          )
 
     with {:ok, raw, model} <-
-           AI.json([%{text: prompt(subject, topic, format, sources)}],
+           AI.json([%{text: prompt(part, sources)}],
              temperature: 0.5,
              schema: schema(),
-             timeout: 100_000,
+             timeout: 150_000,
+             patience: 2,
              purpose: purpose,
              models: models
            ),
-         {:ok, title, content} <- parse(raw, format),
+         raw = Accents.restore(raw, purpose),
+         {:ok, title, content} <- parse(raw, part),
+         :ok <- check_length(content, part.format),
          :ok <- check_spelling(title, content),
          {:ok, content} <- verify(content, purpose) do
       used =
@@ -78,17 +151,41 @@ defmodule OneConc.School.Writer do
             source = Enum.at(sources, index - 1),
             do: source
 
-      save(%Lesson{
-        subject_id: subject.id,
-        topic: topic,
-        depth: depth,
-        title: title,
-        content: content,
-        source_references: used |> Enum.map(& &1.source_reference) |> Enum.uniq(),
-        chunk_ids: used |> Enum.map(& &1.id) |> Enum.uniq(),
-        source_model: model
-      })
+      {:ok, %{title: title, content: content, sources: used, model: model}}
     end
+  end
+
+  defp join([first | _] = parts, job) do
+    contents = Enum.map(parts, & &1.content)
+    sources = Enum.flat_map(parts, & &1.sources)
+
+    # As páginas da segunda metade continuam a numeração da primeira.
+    {challenge, _pages} =
+      Enum.flat_map_reduce(contents, 0, fn content, offset ->
+        tasks =
+          for task <- content["challenge"],
+              do: if(task["page"], do: %{task | "page" => task["page"] + offset}, else: task)
+
+        {tasks, offset + length(content["blocks"])}
+      end)
+
+    %Lesson{
+      subject_id: job.subject.id,
+      topic: job.topic,
+      depth: job.depth,
+      level: job.level,
+      title: first.title,
+      content: %{
+        "version" => Lesson.version(),
+        "goal" => job.plan[to_string(job.level)]["goal"],
+        "blocks" => Enum.flat_map(contents, & &1["blocks"]),
+        "challenge" => challenge,
+        "summary" => Enum.flat_map(contents, & &1["summary"])
+      },
+      source_references: sources |> Enum.map(& &1.source_reference) |> Enum.uniq(),
+      chunk_ids: sources |> Enum.map(& &1.id) |> Enum.uniq(),
+      source_model: first.model
+    }
   end
 
   defp save(lesson) do
@@ -98,7 +195,7 @@ defmodule OneConc.School.Writer do
         from(l in Lesson,
           where:
             l.subject_id == ^lesson.subject_id and l.topic == ^lesson.topic and
-              l.depth == ^lesson.depth and l.is_active
+              l.depth == ^lesson.depth and l.level == ^lesson.level and l.is_active
         ),
         set: [is_active: false]
       )
@@ -108,10 +205,10 @@ defmodule OneConc.School.Writer do
   end
 
   defp parse(
-         %{"title" => title, "goal" => goal, "blocks" => blocks, "challenge" => challenge} = raw,
-         format
+         %{"title" => title, "blocks" => blocks, "challenge" => challenge} = raw,
+         part
        )
-       when is_binary(title) and is_binary(goal) and is_list(blocks) and is_list(challenge) do
+       when is_binary(title) and is_list(blocks) and is_list(challenge) do
     blocks =
       for %{"title" => heading, "explanation" => text} = block <- blocks,
           is_binary(heading) and is_binary(text) and String.length(text) >= 80 do
@@ -121,6 +218,10 @@ defmodule OneConc.School.Writer do
           "explanation" => String.trim(text),
           "figure" => Lesson.build_figure(block["figure"]),
           "example" => clean(block["example"]),
+          "detail" =>
+            block["detail"] |> clean() |> String.replace(~r/\Apara ir mais fundo:?\s*/iu, ""),
+          "solved" => solved(block["solved"]),
+          "pitfall" => clean(block["pitfall"]),
           "terms" =>
             for(
               %{"term" => term, "meaning" => meaning} <- List.wrap(block["terms"]),
@@ -142,26 +243,29 @@ defmodule OneConc.School.Writer do
         }
       end
 
+    # Se uma página malformada já caiu, a numeração da IA não vale mais.
+    intact? = length(blocks) == length(raw["blocks"])
     figures = Enum.count(blocks, & &1["figure"])
-    challenge = challenge |> Enum.map(&Lesson.build_task/1) |> Enum.reject(&is_nil/1)
+
+    challenge =
+      for raw <- challenge, task = Lesson.build_task(raw), do: with_page(task, raw, intact?)
+
     summary = for item <- List.wrap(raw["summary"]), is_binary(item), do: String.trim(item)
 
-    if length(blocks) >= format.blocks - 1 and length(challenge) >= @min_challenge and
+    if length(blocks) >= part.blocks - 1 and length(challenge) >= @min_challenge and
          figures * 2 >= length(blocks) do
       {:ok, String.slice(title, 0, 200),
        %{
-         "version" => Lesson.version(),
-         "goal" => goal,
          "blocks" => blocks,
          "challenge" => challenge,
-         "summary" => Enum.take(summary, 8)
+         "summary" => Enum.take(summary, 5)
        }}
     else
       {:error, :invalid_ai_response}
     end
   end
 
-  defp parse(_raw, _format), do: {:error, :invalid_ai_response}
+  defp parse(_raw, _part), do: {:error, :invalid_ai_response}
 
   # As perguntas das páginas são sempre de múltipla escolha.
   defp question(raw) when is_map(raw),
@@ -169,16 +273,58 @@ defmodule OneConc.School.Writer do
 
   defp question(_missing), do: nil
 
+  # A página que ensina o que a tarefa cobra: é o que o Professor manda reler.
+  defp with_page(task, %{"page" => page}, true) when is_integer(page) and page > 0,
+    do: Map.put(task, "page", page)
+
+  defp with_page(task, _raw, _intact?), do: task
+
+  defp solved(%{"question" => question, "steps" => steps, "conclusion" => answer})
+       when is_binary(question) and is_list(steps) and is_binary(answer) do
+    steps = for step <- steps, is_binary(step) and String.trim(step) != "", do: String.trim(step)
+
+    # "Assinale a opção correta" sem as opções não é uma questão.
+    if String.trim(question) != "" and String.trim(answer) != "" and steps != [] and
+         not (question =~ ~r/\b(assinale|marque|indique) a (opç|altern)/iu),
+       do: %{
+         "question" => String.trim(question),
+         "steps" => steps,
+         "conclusion" => String.trim(answer)
+       }
+  end
+
+  defp solved(_missing), do: nil
+
+  defp check_length(content, %{words: {min, _max}}) do
+    words =
+      for block <- content["blocks"],
+          do:
+            [block["explanation"], block["detail"]]
+            |> Enum.join(" ")
+            |> String.split()
+            |> length()
+
+    average = Enum.sum(words) / length(words)
+
+    if average >= min * @min_words do
+      :ok
+    else
+      Logger.info("Aula descartada: média de #{round(average)} palavras por página")
+
+      {:error,
+       {:wrong,
+        [
+          "As páginas ficaram rasas, com #{round(average)} palavras em média somando \"explanation\" " <>
+            "e \"detail\". Desenvolva mais cada ponto, com raciocínio e exemplos."
+        ]}}
+    end
+  end
+
   defp clean(value) when is_binary(value), do: String.trim(value)
   defp clean(_missing), do: ""
 
-  # Os modelos às vezes escrevem uma aula inteira sem acentos ("nao", "investigacao").
-  @unaccented ~r/(?<!\p{L})(nao|sao|tambem|voce|\p{L}+(cao|coes))(?!\p{L})/iu
-
   defp check_spelling(title, content) do
-    text = Enum.join([title, Jason.encode!(content)], " ")
-
-    if length(Regex.scan(@unaccented, text)) > 2 do
+    if Lesson.unaccented?(Enum.join([title, Jason.encode!(content)], " ")) do
       Logger.info("Aula descartada: texto sem acentos")
       {:error, :lesson_rejected}
     else
@@ -194,16 +340,18 @@ defmodule OneConc.School.Writer do
     schema =
       AI.schema(%{
         tasks: {:list, %{id: :string, answer: {:list, :integer}, ambiguous: :boolean}},
-        wrongBlocks: {:list, :integer}
+        wrongBlocks: {:list, :integer},
+        problems: {:list, :string}
       })
 
-    with {:ok, %{"tasks" => answers, "wrongBlocks" => wrong}, _model}
+    with {:ok, %{"tasks" => answers, "wrongBlocks" => wrong} = report, _model}
          when is_list(answers) and is_list(wrong) <-
            AI.json([%{text: verification_prompt(content, tasks)}],
              temperature: 0.0,
              schema: schema,
              thinking: "high",
-             timeout: 100_000,
+             timeout: 120_000,
+             patience: 2,
              purpose: purpose,
              models: Application.fetch_env!(:one_conc, :ai_verifier_models)
            ) do
@@ -218,8 +366,9 @@ defmodule OneConc.School.Writer do
       cond do
         # Explicação errada condena a aula inteira: os blocos dependem uns dos outros.
         wrong != [] ->
-          Logger.info("Aula descartada: explicação reprovada na conferência")
-          {:error, :lesson_rejected}
+          problems = for p <- List.wrap(report["problems"]), is_binary(p), do: p
+          Logger.info("Aula descartada na conferência: #{Enum.join(problems, " | ")}")
+          {:error, {:wrong, Enum.take(problems, 6)}}
 
         MapSet.size(good) < @min_kept * length(tasks) ->
           Logger.info(
@@ -270,7 +419,13 @@ defmodule OneConc.School.Writer do
 
     # Toda página precisa de uma pergunta e de pelo menos um reforço para quem errar.
     # Uma página fraca sai do capítulo; mais que isso, ele é reescrito.
-    strong = Enum.reject(blocks, &(&1["task"] == nil or &1["reinforcements"] == []))
+    kept =
+      for {block, n} <- Enum.with_index(blocks, 1),
+          block["task"] != nil and block["reinforcements"] != [],
+          do: {block, n}
+
+    strong = Enum.map(kept, &elem(&1, 0))
+    challenge = renumber(challenge, Enum.map(kept, &elem(&1, 1)))
     weak = length(blocks) - length(strong)
 
     if weak <= 1 and length(strong) >= @min_pages and length(challenge) >= @min_challenge do
@@ -278,6 +433,16 @@ defmodule OneConc.School.Writer do
     else
       Logger.info("Aula descartada: #{weak} páginas sem perguntas suficientes")
       {:error, :lesson_rejected}
+    end
+  end
+
+  # Se uma página saiu, as seguintes mudam de número.
+  defp renumber(challenge, kept) do
+    for task <- challenge do
+      case Enum.find_index(kept, &(&1 == task["page"])) do
+        nil -> Map.delete(task, "page")
+        index -> %{task | "page" => index + 1}
+      end
     end
   end
 
@@ -298,7 +463,8 @@ defmodule OneConc.School.Writer do
       explanation: :string
     }
 
-    task = Map.merge(question, %{type: {:enum, Lesson.task_types()}, hint: :string})
+    task =
+      Map.merge(question, %{type: {:enum, Lesson.task_types()}, hint: :string, page: :integer})
 
     figure = %{
       type: {:enum, Lesson.figure_types()},
@@ -310,7 +476,6 @@ defmodule OneConc.School.Writer do
 
     AI.schema(%{
       title: :string,
-      goal: :string,
       blocks:
         {:list,
          %{
@@ -319,6 +484,9 @@ defmodule OneConc.School.Writer do
            explanation: :string,
            figure: figure,
            example: :string,
+           detail: :string,
+           solved: %{question: :string, steps: {:list, :string}, conclusion: :string},
+           pitfall: :string,
            terms: {:list, %{term: :string, meaning: :string}},
            remember: :string,
            task: question,
@@ -330,24 +498,37 @@ defmodule OneConc.School.Writer do
     })
   end
 
-  defp prompt(subject, topic, format, sources) do
+  defp prompt(%{subject: subject, format: format, level: level} = part, sources) do
+    {min, max} = format.words
+    goal = part.plan[to_string(level)]["goal"]
+
     """
-    Você escreve livros didáticos ilustrados, fáceis e acolhedores, para concursos públicos no
-    Brasil. Escreva o capítulo "#{topic}", do livro de "#{subject.name}", para um aluno que
-    estuda sozinho e talvez nunca tenha visto o assunto. #{format.tone}
+    Você é um professor universitário que escreve livros didáticos ilustrados, claros e
+    acolhedores, para concursos públicos no Brasil. O capítulo é "#{part.topic}", nível
+    #{level} de #{Professor.top()} (#{Professor.name(level)}), do livro de "#{subject.name}".
+    #{@teaching[level]} #{format.tone}
+
+    VOCÊ ESCREVE ESTAS PÁGINAS
+    Objetivo do capítulo: #{goal}
+    #{part.pages |> Enum.with_index(1) |> Enum.map_join("\n", fn {p, n} -> "Página #{n}: #{p["title"]}. Pontos: #{Enum.join(p["points"], "; ")}." end)}
+    #{others(part)}
+    #{problems(part)}
 
     ESTRUTURA
-    - "title": título curto. "goal": o que o aluno saberá fazer ao terminar, em uma frase.
-    - Antes de escrever, liste para si o que as provas mais cobram deste capítulo. As páginas
-      precisam cobrir esses pontos, com os nomes técnicos, e não só a introdução do assunto.
-    - "blocks": exatamente #{format.blocks} páginas, cada uma com uma única ideia, da mais simples
-      à mais difícil. Cada página tem:
+    - "title": título curto do capítulo inteiro.
+    - "blocks": exatamente #{part.blocks} páginas, na ordem acima, e TODOS os pontos listados
+      ensinados de verdade, e não só citados. #{if part.blocks < length(part.pages), do: "Como são menos páginas que o plano, junte ideias vizinhas e priorize o que mais cai."}
+      Cada página tem:
       - "opening": uma ou duas frases que despertam a curiosidade com algo do dia a dia.
-      - "explanation": a matéria ensinada em #{format.words} palavras, em 2 a 4 parágrafos curtos
+      - "explanation": a matéria ensinada em #{min} a #{max} palavras, em 3 a 5 parágrafos curtos
         separados por linha em branco. Diga o que é, como funciona e por que é assim. Respeite o
-        número de palavras: página curta demais não ensina.
+        número de palavras: página curta demais não ensina e é recusada. Dê a definição precisa,
+        os requisitos ou etapas e o raciocínio, e não frases gerais como "é muito importante".
       - "figure": o desenho da página (veja FIGURAS). Precisa ajudar a entender aquela ideia.
       - "example": um caso concreto resolvido.
+      - "detail": #{detail(level)}
+      - "solved": #{solved_rule(level)}
+      - "pitfall": como a banca costuma enganar neste ponto e como não cair, em 1 a 3 frases.
       - "terms": 1 a 3 palavras novas da página, com o significado em linguagem simples.
       - "remember": a frase que o aluno deve guardar.
       - "task": pergunta de múltipla escolha com 4 "options", que só exige o que a página ensinou.
@@ -356,7 +537,8 @@ defmodule OneConc.School.Writer do
         sozinho: não diga "aqui" nem "essa impressora" sem ter apresentado a situação. Traz outro exemplo
         e uma pergunta também com 4 "options". Essa pergunta parte de um CASO novo e tem outra
         resposta certa: o aluno acabou de ver a resposta da anterior, e repeti-la não ensina.
-    - "challenge": #{format.challenge} tarefas novas, no nível da prova, que misturam as páginas.
+    - "challenge": #{format.challenge} tarefas novas, #{challenge_rule(level)}, que juntas cobrem
+      as suas páginas. "page" é o número da página que ensina o que a tarefa cobra.
     - "summary": 3 a 6 frases curtas para revisar depois.
 
     FIGURAS (varie os tipos; use "cena" em pelo menos uma página)
@@ -387,6 +569,9 @@ defmodule OneConc.School.Writer do
       investigação). Texto sem acentos é recusado.
     - Frases curtas, como quem conversa. Não use termo técnico sem explicar.
     - Não saia do assunto do capítulo nem da disciplina.
+    - Matéria de cálculo ou método: mostre a conta ou o passo a passo com números reais.
+    - Se houver divergência relevante na doutrina ou na jurisprudência, diga que ela existe e qual
+      posição as provas adotam.
     - Se a regra geral tem exceção em lei especial que costuma cair, como prazos diferentes na
       Justiça Federal, ensine as duas.
     - Texto simples, sem Markdown.
@@ -400,6 +585,57 @@ defmodule OneConc.School.Writer do
     """
   end
 
+  defp problems(%{problems: [_ | _] = problems}),
+    do:
+      "UMA VERSÃO ANTERIOR FOI REPROVADA PELO REVISOR. Não repita estes erros:\n" <>
+        Enum.map_join(problems, "\n", &"- #{&1}")
+
+  defp problems(_first_attempt), do: ""
+
+  # O que está em outras páginas, para não repetir nem deixar buraco.
+  defp others(%{plan: plan, level: level} = part) do
+    for {name, pages} <- [
+          {"OUTRAS PÁGINAS DESTE CAPÍTULO (escritas por outro professor; não as ensine)",
+           part.siblings},
+          {"JÁ ENSINADO NO NÍVEL ANTERIOR (não repita)", plan[to_string(level - 1)]["pages"]},
+          {"FICA PARA O PRÓXIMO NÍVEL", plan[to_string(level + 1)]["pages"]}
+        ],
+        pages not in [nil, []],
+        into: "",
+        do: "#{name}: #{Enum.map_join(pages, "; ", & &1["title"])}.\n"
+  end
+
+  defp detail(1),
+    do:
+      "em 60 a 100 palavras, de onde vem a regra ou por que ela existe, sem repetir a explicação."
+
+  defp detail(_level),
+    do:
+      "em 90 a 150 palavras, sem repetir a explicação, o que um livro acadêmico traria a mais " <>
+        "neste ponto: fundamento, distinção fina, posição consolidada ou caso-limite."
+
+  defp solved_rule(1),
+    do:
+      "deixe \"question\" e \"conclusion\" vazios e \"steps\" sem itens, salvo se houver cálculo."
+
+  defp solved_rule(_level),
+    do:
+      "questão resolvida, no estilo das bancas. \"question\": um caso concreto com nomes e " <>
+        "dados e uma pergunta direta ou afirmação para julgar, que se resolve sem opções (nunca " <>
+        "\\\"assinale a opção\\\"); \"steps\": 3 a 5 passos aplicados aos dados do caso, um por item; \"conclusion\": o resultado e por quê."
+
+  defp challenge_rule(1), do: "do fácil ao médio"
+
+  defp challenge_rule(2),
+    do:
+      "do médio ao difícil (a maioria parte de um caso ou de uma conta e exige aplicar a regra; " <>
+        "no máximo uma cobra só definição)"
+
+  defp challenge_rule(3),
+    do:
+      "difíceis, no nível real da prova (casos que exigem combinar regras e exceções; nenhuma " <>
+        "cobra só definição)"
+
   defp verification_prompt(content, tasks) do
     blocks =
       content["blocks"]
@@ -411,6 +647,9 @@ defmodule OneConc.School.Writer do
         #{b["explanation"]}
         #{figure_text(b["figure"])}
         Exemplo: #{b["example"]}
+        Para ir mais fundo: #{b["detail"]}
+        #{solved_text(b["solved"])}
+        Pegadinha: #{b["pitfall"]}
         #{Enum.map_join(b["terms"], "\n", &"#{&1["term"]}: #{&1["meaning"]}")}
         Guarde: #{b["remember"]}
         #{Enum.map_join(b["reinforcements"], "\n", &"Reforço: #{&1["explanation"]} #{&1["example"]}")}
@@ -431,7 +670,10 @@ defmodule OneConc.School.Writer do
     Confira com rigor esta aula para concurso público no Brasil.
     1. Em "wrongBlocks", liste o número de cada bloco com erro de conteúdo, regra que não está
        vigente, lei, artigo, prazo ou decisão inventados, assunto de outra disciplina ou frase
-       sem sentido. Inclui a figura e os reforços. Lista vazia se todos estão certos.
+       sem sentido. Inclui a figura, a questão resolvida, a
+       pegadinha e os reforços. Lista vazia se todos estão certos. Simplificação didática
+       que não leva o aluno a errar não é erro. Em "problems", diga em uma frase, para cada
+       bloco listado, o que está errado e qual é o certo.
     2. Resolva cada tarefa por conta própria. "answer" traz o número da opção certa; em
        "ordenar", os números de todas as opções na ordem correta. "ambiguous" é true se houver
        mais de uma resposta defensável ou nenhuma.
@@ -441,6 +683,13 @@ defmodule OneConc.School.Writer do
     #{items}
     """
   end
+
+  defp solved_text(nil), do: ""
+
+  defp solved_text(solved),
+    do:
+      "Questão resolvida: #{solved["question"]} #{Enum.join(solved["steps"], " ")} " <>
+        "Conclusão: #{solved["conclusion"]}"
 
   defp figure_text(nil), do: ""
 

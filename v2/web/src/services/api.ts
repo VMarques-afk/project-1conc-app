@@ -25,9 +25,11 @@ import type {
   Book,
   Lesson,
   LessonResult,
+  Level,
   PastExam,
   PastExamUpload,
   PageFeedback,
+  PlacementStep,
   Trail,
 } from '../types/school.ts';
 import { accessToken, signOut } from './auth.ts';
@@ -121,11 +123,19 @@ export const api = {
 
   school: () => request<Trail>('GET', '/school'),
   books: () => request<{ books: Book[] }>('GET', '/school/books'),
-  openLesson: (subjectId: string, topic: string) =>
-    request<{ status: 'preparando' } | { status: 'pronta'; lesson: Lesson }>(
+  startPlacement: (subjectId: string) =>
+    request<PlacementStep>('POST', '/school/placements', { subjectId }),
+  answerPlacement: (id: string, questionId: string, selectedOption: string | null) =>
+    request<PlacementStep>('POST', `/school/placements/${id}/answers`, {
+      questionId,
+      selectedOption,
+    }),
+  /** Sem nível, o Professor escolhe. */
+  openLesson: (subjectId: string, topic: string, level: number | null) =>
+    request<{ status: 'preparando'; level: Level; levelName: string } | { status: 'pronta'; lesson: Lesson }>(
       'POST',
       '/school/lessons',
-      { subjectId, topic }
+      { subjectId, topic, level }
     ),
   answerLessonTask: (lessonId: string, taskId: string, answer: number[]) =>
     request<PageFeedback>('POST', `/school/lessons/${lessonId}/tasks/${taskId}`, { answer }),

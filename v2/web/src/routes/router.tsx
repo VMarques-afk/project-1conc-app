@@ -16,6 +16,7 @@ import { EvolutionDashboardPage } from '../pages/app/EvolutionDashboardPage.tsx'
 import { StudyPage } from '../pages/app/StudyPage.tsx';
 import { TrailPage } from '../pages/app/TrailPage.tsx';
 import { LessonPage } from '../pages/app/LessonPage.tsx';
+import { PlacementPage } from '../pages/app/PlacementPage.tsx';
 import { AdminAgentsPage } from '../pages/app/AdminAgentsPage.tsx';
 import { AdminPastExamsPage } from '../pages/app/AdminPastExamsPage.tsx';
 import { ExamsListPage } from '../pages/app/ExamsListPage.tsx';
@@ -104,6 +105,10 @@ export const appRouter = createBrowserRouter([
           {
             path: '/estudos/aula',
             element: <LessonPage />,
+          },
+          {
+            path: '/estudos/nivelamento',
+            element: <PlacementPage />,
           },
           {
             path: '/admin/agentes',

@@ -26,6 +26,8 @@ config :one_conc,
   question_stock: %{target: 20, daily_batches: 120},
   # Vetores das leis: por rodada (a cada 10 minutos) e por dia.
   library_embeddings: %{batch: 40, daily: 800},
+  # Espera, em ms, entre rodadas de um trabalho em segundo plano com a IA sobrecarregada.
+  ai_overload_wait: 20_000,
   ai_embedding_model: "gemini-embedding-001",
   req_options: []
 

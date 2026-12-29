@@ -70,6 +70,8 @@ docker compose exec -e LEGACY_SUPABASE_URL=https://PROJETO-ATUAL.supabase.co -e 
 
 Cada tópico é um capítulo de livro ilustrado, usado em **Materiais** e em **Minha trilha**. A IA escreve o texto, as perguntas e a descrição das figuras (`school/writer.ex`); os desenhos são feitos no site (`web/src/components/study/book`). Quem erra a pergunta da página recebe um reforço e outra pergunta. Ao mudar o formato, aumente `@version` em `school/lesson.ex`: os capítulos antigos são reescritos quando alguém os abre.
 
+**Professor.** Cada tópico tem três níveis: Fundamentos, Aprofundamento e Nível de prova. O Professor (`school/professor.ex`, sem IA) mede o aluno pelas últimas respostas da matéria, escolhe o nível inicial, libera o seguinte quando o desafio é vencido e sugere voltar quando o aluno trava. O nivelamento (`school/placement.ex`) faz 10 perguntas do próprio banco, que se ajustam às respostas. A IA escreve um plano de ensino por tópico (`school/syllabus.ex`) e, a partir dele, os capítulos; um segundo modelo confere tudo, e o que ele reprova é reescrito ou descartado.
+
 ### Testes
 
 O banco de testes é o mesmo contêiner. Com Elixir 1.18 instalado, em `api/`:

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookA, HeartHandshake, Pin } from 'lucide-react';
+import { BookA, GraduationCap, HeartHandshake, ListChecks, Pin, TriangleAlert } from 'lucide-react';
 import type { Lesson, LessonTask, PageFeedback } from '../../../types/school.ts';
 import { TaskOptions } from '../TaskCard.tsx';
 import { Figure } from './Figure.tsx';
@@ -39,6 +39,15 @@ export function BookPage({ block, number, studentName, feedback, busy, onAnswer 
       <Paragraphs text={block.explanation} />
       {block.figure && <Figure figure={block.figure} number={number} />}
       {block.example && <Example text={block.example} />}
+      {block.detail && (
+        <section className="rounded-2xl border border-[var(--border-subtle)] px-5 py-4">
+          <h3 className="mb-2 flex items-center gap-2 text-sm font-bold text-[var(--accent)]">
+            <GraduationCap aria-hidden className="h-5 w-5" /> Para ir mais fundo
+          </h3>
+          <Paragraphs text={block.detail} />
+        </section>
+      )}
+      {block.solved && <Solved solved={block.solved} />}
 
       {block.terms.length > 0 && (
         <section className="rounded-2xl bg-[var(--surface-subtle)] px-5 py-4">
@@ -54,6 +63,15 @@ export function BookPage({ block, number, studentName, feedback, busy, onAnswer 
             ))}
           </dl>
         </section>
+      )}
+      {block.pitfall && (
+        <p className="flex gap-3 rounded-2xl bg-red-50 px-5 py-4 text-base text-red-950">
+          <TriangleAlert aria-hidden className="mt-1 h-4 w-4 shrink-0" />
+          <span>
+            <strong>Cuidado com a pegadinha: </strong>
+            {block.pitfall}
+          </span>
+        </p>
       )}
       {block.remember && (
         <p className="flex gap-3 rounded-2xl border-2 border-dashed border-amber-400 bg-amber-50 px-5 py-4 text-base text-amber-950">
@@ -110,6 +128,26 @@ function Paragraphs({ text }: { text: string }) {
           <p key={i}>{p}</p>
         ))}
     </div>
+  );
+}
+
+function Solved({ solved }: { solved: NonNullable<Lesson['blocks'][number]['solved']> }) {
+  return (
+    <section className="space-y-3 rounded-2xl bg-[var(--accent-soft)] px-5 py-4 text-base leading-relaxed text-[var(--ink-primary)]">
+      <h3 className="flex items-center gap-2 text-sm font-bold text-[var(--accent-ink)]">
+        <ListChecks aria-hidden className="h-5 w-5" /> Questão resolvida
+      </h3>
+      <p className="font-semibold whitespace-pre-line">{solved.question}</p>
+      <ol className="list-decimal space-y-1.5 pl-6">
+        {solved.steps.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+      <p>
+        <strong>Conclusão: </strong>
+        {solved.conclusion}
+      </p>
+    </section>
   );
 }
 

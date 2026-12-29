@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, Circle, Loader2, PlayCircle, RotateCcw } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Circle, Loader2, PlayCircle, RotateCcw, TrendingUp } from 'lucide-react';
 import { ApiErrorNotice } from '../../components/mvp/ApiErrorNotice.tsx';
+import { LevelDots } from '../../components/study/Levels.tsx';
 import { lessonLink } from '../../components/study/lessonLink.ts';
 import { useApi } from '../../hooks.ts';
 import { api } from '../../services/api.ts';
@@ -21,6 +22,7 @@ const DEPTH: Record<LessonDepth, { name: string; why: string }> = {
 const STATUS: Record<TopicStatus, { label: string; icon: typeof Circle }> = {
   nova: { label: 'Começar', icon: Circle },
   em_andamento: { label: 'Continuar', icon: PlayCircle },
+  avancar: { label: 'Subir de nível', icon: TrendingUp },
   revisar: { label: 'Revisar', icon: RotateCcw },
   concluida: { label: 'Concluída', icon: CheckCircle2 },
   dispensada: { label: 'Você já sabia', icon: CheckCircle2 },
@@ -58,6 +60,7 @@ function TrailView({ trail }: { trail: Trail }) {
         <p className="mt-1 text-sm text-[var(--ink-secondary)]">
           <strong>{DEPTH[pace.depth].name}</strong>, de cerca de {pace.lessonMinutes} minutos.{' '}
           {DEPTH[pace.depth].why}
+          {pace.levels > 1 && ' Cada assunto tem três níveis: fundamentos, aprofundamento e prova.'}
         </p>
         {trail.daysLeft === null && (
           <p className="mt-1 text-sm text-[var(--ink-secondary)]">
@@ -99,7 +102,9 @@ function TrailView({ trail }: { trail: Trail }) {
                 ? 'Hora de revisar'
                 : next.status === 'em_andamento'
                   ? 'Continue de onde parou'
-                  : 'Próxima aula'}
+                  : next.status === 'avancar'
+                    ? 'Suba de nível'
+                    : 'Próxima aula'}
             </span>
             <span className="mt-1 block text-lg leading-tight font-bold">{next.topic}</span>
             <span className="mt-1 block text-sm">{next.subjectName}</span>
@@ -145,6 +150,7 @@ function TopicList({ title, topics }: { title: string; topics: TrailTopic[] }) {
                   <span className="block text-xs text-[var(--ink-secondary)]">
                     {topic.subjectName} • {topic.share.toLocaleString('pt-BR')}% da prova
                   </span>
+                  <LevelDots level={topic.level} passed={topic.passed} />
                 </span>
                 <span className="shrink-0 text-xs font-semibold text-[var(--accent)]">{label}</span>
               </Link>

@@ -12,6 +12,8 @@ defmodule OneConcWeb.Json do
     tutor_disabled: {503, "O Tutor está desligado por enquanto. Uma versão nova está a caminho."},
     lesson_unavailable:
       {503, "Não foi possível preparar esta aula agora. Tente de novo em alguns minutos."},
+    placement_unavailable:
+      {409, "Ainda não há perguntas suficientes para o nivelamento desta matéria."},
     invalid_pdf: {422, "Envie a prova e o gabarito em PDF, com até 5,5 MB no total."},
     invalid_link: {422, "Use um link https de PDF em um site oficial de banca ou órgão público."},
     download_failed:

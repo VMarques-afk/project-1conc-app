@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, GraduationCap, X } from 'lucide-react';
 import { ApiErrorNotice } from '../../components/mvp/ApiErrorNotice.tsx';
 import { BookPage } from '../../components/study/book/BookPage.tsx';
 import { Owl } from '../../components/study/book/drawings.tsx';
-import { bookLink } from '../../components/study/lessonLink.ts';
+import { LevelSteps, LEVELS } from '../../components/study/Levels.tsx';
+import { bookLink, lessonLink } from '../../components/study/lessonLink.ts';
 import { TaskHeading, TaskOptions, initialAnswer } from '../../components/study/TaskCard.tsx';
 import { useStudyTimer } from '../../components/study/useStudyTimer.ts';
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
 import { api, errorMessage } from '../../services/api.ts';
-import type { Lesson, LessonResult, PageFeedback } from '../../types/school.ts';
+import type { Lesson, LessonResult, Level, PageFeedback } from '../../types/school.ts';
 
 const POLL_MS = 4000;
 const primary =
@@ -22,7 +23,9 @@ export function LessonPage() {
   const [params] = useSearchParams();
   const subjectId = params.get('disciplina') ?? '';
   const topic = params.get('topico') ?? '';
+  const wanted = Number(params.get('nivel')) || null;
   const [lesson, setLesson] = useState<Lesson | null>(null);
+  const [preparing, setPreparing] = useState<Level | null>(null);
   const [error, setError] = useState('');
   const [round, setRound] = useState(0);
 
@@ -30,15 +33,19 @@ export function LessonPage() {
     let active = true;
     let timer: number | undefined;
     setLesson(null);
+    setPreparing(null);
     setError('');
 
     // A primeira aula de um tópico é escrita na hora; as seguintes já estão prontas.
     const load = async () => {
       try {
-        const reply = await api.openLesson(subjectId, topic);
+        const reply = await api.openLesson(subjectId, topic, wanted);
         if (!active) return;
         if (reply.status === 'pronta') setLesson(reply.lesson);
-        else timer = window.setTimeout(() => void load(), POLL_MS);
+        else {
+          setPreparing(reply.level);
+          timer = window.setTimeout(() => void load(), POLL_MS);
+        }
       } catch (err) {
         if (active) setError(errorMessage(err));
       }
@@ -49,7 +56,7 @@ export function LessonPage() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [subjectId, topic, round]);
+  }, [subjectId, topic, wanted, round]);
 
   return (
     <div className="animate-fade-slide mx-auto max-w-3xl space-y-5">
@@ -64,11 +71,16 @@ export function LessonPage() {
         <div role="status" className="py-20 text-center">
           <Owl mood="ensina" className="mx-auto h-32 w-32 motion-safe:animate-pulse" />
           <p className="mt-4 text-base font-semibold text-[var(--ink-primary)]">
-            Escrevendo e ilustrando seu capítulo
+            {preparing
+              ? `O professor está escrevendo o capítulo: ${LEVELS[preparing].name}`
+              : 'Abrindo o capítulo'}
           </p>
-          <p className="mt-1 text-sm text-[var(--ink-secondary)]">
-            Costuma levar de um a três minutos. Depois, ele fica pronto para sempre.
-          </p>
+          {preparing && (
+            <p className="mx-auto mt-1 max-w-md text-sm text-[var(--ink-secondary)]">
+              Ele planeja as páginas, escreve e confere tudo. Costuma levar de dois a cinco minutos, e
+              você pode estudar outra coisa enquanto isso. Depois, o capítulo abre na hora.
+            </p>
+          )}
         </div>
       )}
       {lesson && (
@@ -114,7 +126,7 @@ function LessonView({ lesson, onReload }: { lesson: Lesson; onReload: () => void
   if (step >= lesson.blocks.length)
     return (
       <div ref={top} className="scroll-mt-24">
-        <Challenge lesson={lesson} onStudy={() => go(-1)} onRetry={onReload} />
+        <Challenge lesson={lesson} onStudy={(page) => go(page ? page - 1 : -1)} onRetry={onReload} />
       </div>
     );
 
@@ -143,7 +155,9 @@ function LessonView({ lesson, onReload }: { lesson: Lesson; onReload: () => void
     <div ref={top} className="scroll-mt-24 space-y-5">
       <div className="overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-lg shadow-black/5">
         <header className="flex items-center justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--accent)] px-5 py-3 text-xs font-semibold text-white sm:px-10">
-          <h1 className="min-w-0">{lesson.title}</h1>
+          <h1 className="min-w-0">
+            {lesson.title} <span className="font-normal">• {lesson.levelName}</span>
+          </h1>
           <span className="shrink-0">
             Página {step + 1} de {lesson.blocks.length}
           </span>
@@ -199,7 +213,9 @@ function Cover({ lesson, onOpen, onSkip }: CoverProps) {
           <Owl mood="ensina" className="h-28 w-28" />
         </span>
         <div className="min-w-0">
-          <p className="text-sm">{lesson.topic}</p>
+          <p className="text-sm">
+            {lesson.topic} • Nível {lesson.level}: {lesson.levelName}
+          </p>
           <h1 className="font-editorial mt-1 text-3xl leading-tight">{lesson.title}</h1>
           <p className="mt-3 text-sm">
             {lesson.blocks.length} páginas • cerca de {lesson.minutes} minutos
@@ -207,6 +223,17 @@ function Cover({ lesson, onOpen, onSkip }: CoverProps) {
         </div>
       </div>
       <div className="space-y-6 px-6 py-8 sm:px-10">
+        <LevelSteps lesson={lesson} />
+        <p className="flex gap-3 rounded-2xl bg-[var(--accent-soft)] px-5 py-4 text-sm leading-relaxed text-[var(--ink-primary)]">
+          <GraduationCap aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-[var(--accent)]" />
+          <span>
+            <strong>
+              Seu nível nesta matéria: {lesson.professor.name}
+              {!lesson.professor.measured && ' (ainda não medido)'}.
+            </strong>{' '}
+            {lesson.professor.reason}
+          </span>
+        </p>
         <p className="text-base leading-relaxed text-[var(--ink-primary)]">{lesson.goal}</p>
         <section>
           <h2 className="text-base font-bold text-[var(--ink-primary)]">Neste capítulo</h2>
@@ -241,7 +268,7 @@ function Cover({ lesson, onOpen, onSkip }: CoverProps) {
   );
 }
 
-function Challenge(props: { lesson: Lesson; onStudy: () => void; onRetry: () => void }) {
+function Challenge(props: { lesson: Lesson; onStudy: (page?: number) => void; onRetry: () => void }) {
   const { lesson, onStudy, onRetry } = props;
   const [answers, setAnswers] = useState<Record<string, number[]>>(() =>
     Object.fromEntries(lesson.challenge.map((t) => [t.id, initialAnswer(t)]))
@@ -250,6 +277,8 @@ function Challenge(props: { lesson: Lesson; onStudy: () => void; onRetry: () => 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const top = useRef<HTMLDivElement>(null);
+  // Primeira página ligada ao que o aluno errou.
+  const reread = result?.advice.pages[0];
   const complete = lesson.challenge.every((t) => answers[t.id].length > 0);
 
   const submit = async () => {
@@ -267,7 +296,9 @@ function Challenge(props: { lesson: Lesson; onStudy: () => void; onRetry: () => 
   return (
     <div ref={top} className="scroll-mt-24 space-y-6">
       <header>
-        <p className="text-xs font-semibold text-[var(--accent)]">{lesson.title}</p>
+        <p className="text-xs font-semibold text-[var(--accent)]">
+          {lesson.title} • {lesson.levelName}
+        </p>
         <h1 className="font-editorial mt-1 text-3xl text-[var(--ink-primary)]">Desafio final</h1>
         {!result && (
           <p className="mt-1 text-sm text-[var(--ink-secondary)]">
@@ -328,14 +359,22 @@ function Challenge(props: { lesson: Lesson; onStudy: () => void; onRetry: () => 
             >
               {busy ? 'Corrigindo…' : 'Entregar desafio'}
             </button>
-            <button type="button" onClick={onStudy} className={secondary}>
+            <button type="button" onClick={() => onStudy()} className={secondary}>
               Ver a aula
             </button>
           </>
         )}
         {result?.passed && (
           <>
-            <Link to={bookLink(lesson.subjectId)} className={primary}>
+            {result.advice.action === 'avancar' && (
+              <Link to={lessonLink(lesson, result.advice.level)} className={primary}>
+                Subir para {LEVELS[result.advice.level].name}
+              </Link>
+            )}
+            <Link
+              to={bookLink(lesson.subjectId)}
+              className={result.advice.action === 'avancar' ? secondary : primary}
+            >
               Escolher outro capítulo
             </Link>
             <Link to="/estudos/trilha" className={secondary}>
@@ -345,8 +384,21 @@ function Challenge(props: { lesson: Lesson; onStudy: () => void; onRetry: () => 
         )}
         {result && !result.passed && (
           <>
-            <button type="button" onClick={onStudy} className={primary}>
-              {result.mode === 'ja_sei' ? 'Fazer a aula' : 'Rever a aula'}
+            {result.advice.action === 'voltar' && (
+              <Link to={lessonLink(lesson, result.advice.level)} className={primary}>
+                Reforçar {LEVELS[result.advice.level].name}
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={() => onStudy(reread)}
+              className={result.advice.action === 'voltar' ? secondary : primary}
+            >
+              {result.mode === 'ja_sei'
+                ? 'Fazer a aula'
+                : reread
+                  ? `Reler a página ${reread}`
+                  : 'Rever a aula'}
             </button>
             {result.mode !== 'ja_sei' && (
               <button type="button" onClick={onRetry} className={secondary}>
@@ -368,7 +420,7 @@ function Outcome({ result }: { result: LessonResult }) {
 
   let message = `Para concluir é preciso acertar 70%. Reveja os pontos marcados e tente de novo.`;
   if (result.passed)
-    message = `${result.mode === 'ja_sei' ? 'Você já dominava o assunto e pulou a aula.' : 'Tópico dominado.'} A revisão fica marcada para ${review}.`;
+    message = `${result.mode === 'ja_sei' ? 'Você já dominava o assunto e pulou a aula.' : 'Nível vencido.'} A revisão fica marcada para ${review}.`;
   else if (result.mode === 'ja_sei')
     message = 'Para pular a aula é preciso acertar 80%. Vale a pena fazer o passo a passo.';
   else if (result.mode === 'revisao')
@@ -383,6 +435,10 @@ function Outcome({ result }: { result: LessonResult }) {
       <Owl mood={result.passed ? 'comemora' : 'apoia'} className="mb-2 h-24 w-24" />
       <p className="text-lg font-bold">Você acertou {percent}%</p>
       <p className="mt-1">{message}</p>
+      <p className="mt-2">
+        <strong>O professor recomenda: </strong>
+        {result.advice.text}
+      </p>
       {result.summary.length > 0 && (
         <ul className="mt-3 list-disc space-y-1 pl-5">
           {result.summary.map((item) => (

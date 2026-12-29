@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, BookOpen, Calculator, Car, CheckCircle2, Circle, Earth, Landmark, Loader2, Monitor,
-  PenLine, PlayCircle, RotateCcw, Scale, Search, Atom, Banknote, Brain, SpellCheck,
+  PenLine, PlayCircle, RotateCcw, TrendingUp, Scale, Search, Atom, Banknote, Brain, SpellCheck,
   type LucideIcon,
 } from 'lucide-react';
 import { ApiErrorNotice } from '../../components/mvp/ApiErrorNotice.tsx';
 import { LibrarySection } from '../../components/mvp/LibrarySection.tsx';
 import { Owl } from '../../components/study/book/drawings.tsx';
+import { LevelDots } from '../../components/study/Levels.tsx';
+import { ProfessorCard } from '../../components/study/ProfessorCard.tsx';
 import { bookLink, lessonLink } from '../../components/study/lessonLink.ts';
 import { useApi } from '../../hooks.ts';
 import { api } from '../../services/api.ts';
@@ -16,6 +18,7 @@ import type { Book, TopicStatus } from '../../types/school.ts';
 const STATUS: Record<TopicStatus, { label: string; icon: typeof Circle }> = {
   nova: { label: 'Abrir', icon: Circle },
   em_andamento: { label: 'Continuar', icon: PlayCircle },
+  avancar: { label: 'Subir de nível', icon: TrendingUp },
   revisar: { label: 'Revisar', icon: RotateCcw },
   concluida: { label: 'Concluído', icon: CheckCircle2 },
   dispensada: { label: 'Você já sabia', icon: CheckCircle2 },
@@ -40,7 +43,7 @@ const DRAWINGS: Array<[RegExp, LucideIcon]> = [
 
 const plain = (text: string) =>
   text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
-const isDone = (status: TopicStatus) => !['nova', 'em_andamento'].includes(status);
+const isDone = (status: TopicStatus) => !['nova', 'em_andamento', 'avancar'].includes(status);
 
 /** Rota /materiais: a estante. Com ?livro=…, o sumário de um livro. */
 export function MaterialsPage() {
@@ -170,6 +173,7 @@ function Chapters({ book, cover }: { book: Book; cover: string }) {
           Se o capítulo ainda não foi escrito, ele é preparado na hora, em alguns minutos.
         </p>
       </header>
+      <ProfessorCard subjectId={book.id} professor={book.professor} />
       <section>
         <h2 className="text-base font-semibold text-[var(--ink-primary)]">Capítulos</h2>
         <TopicList items={book.topics.map((t) => ({ book, ...t }))} />
@@ -178,10 +182,10 @@ function Chapters({ book, cover }: { book: Book; cover: string }) {
   );
 }
 
-function TopicList({ items }: { items: Array<{ book: Book; topic: string; status: TopicStatus }> }) {
+function TopicList({ items }: { items: Array<{ book: Book } & Book['topics'][number]> }) {
   return (
     <ol className="mt-3 divide-y divide-[var(--border-subtle)] rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
-      {items.map(({ book, topic, status }) => {
+      {items.map(({ book, topic, status, level, passed }) => {
         const { label, icon: Icon } = STATUS[status];
         return (
           <li key={`${book.id}|${topic}`}>
@@ -193,6 +197,7 @@ function TopicList({ items }: { items: Array<{ book: Book; topic: string; status
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold text-[var(--ink-primary)]">{topic}</span>
                 <span className="block text-xs text-[var(--ink-secondary)]">{book.name}</span>
+                <LevelDots level={level} passed={passed} />
               </span>
               <span className="shrink-0 text-xs font-semibold text-[var(--accent)]">{label}</span>
             </Link>

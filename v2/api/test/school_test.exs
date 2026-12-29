@@ -2,7 +2,7 @@ defmodule OneConc.SchoolTest do
   use OneConc.Case
   use Oban.Testing, repo: OneConc.Repo
   alias OneConc.{School, Students}
-  alias OneConc.School.{Lesson, Pace, Progress}
+  alias OneConc.School.{Lesson, Pace, Placement, Professor, Progress, Syllabus}
   alias OneConc.Study.Plan
   alias OneConc.Workers.{CreateLesson, StockLessons}
 
@@ -24,14 +24,14 @@ defmodule OneConc.SchoolTest do
   end
 
   defp raw_lesson do
-    long = String.duplicate("O fato típico é a conduta descrita na lei penal. ", 3)
+    long = String.duplicate("O fato típico é a conduta descrita na lei penal. ", 20)
 
     %{
       title: "O que é crime",
       goal: "Identificar os elementos do crime.",
       blocks:
         for(
-          n <- 1..5,
+          n <- 1..3,
           do: %{
             title: "Bloco #{n}",
             opening: "Você já viu isto?",
@@ -45,6 +45,9 @@ defmodule OneConc.SchoolTest do
               ]
             },
             example: "Exemplo.",
+            detail: "A origem da regra.",
+            solved: %{question: "Caso?", steps: ["Passo um."], conclusion: "Logo, típico."},
+            pitfall: "A banca troca dolo por culpa.",
             terms: [%{term: "Tipo", meaning: "Descrição na lei."}],
             remember: "Sem conduta não há crime.",
             task: task("Tarefa do bloco #{n}?"),
@@ -63,7 +66,7 @@ defmodule OneConc.SchoolTest do
           }
         ),
       challenge: [
-        task("Desafio número um?"),
+        task("Desafio número um?", %{page: 2}),
         task("Desafio número dois?"),
         task("Coloque as fases em ordem.", %{
           type: "ordenar",
@@ -107,26 +110,46 @@ defmodule OneConc.SchoolTest do
 
   defp write_lessons(wrong_blocks \\ []) do
     stub_ai(fn prompt ->
-      if prompt =~ "Confira com rigor esta aula",
-        do: solve(prompt, wrong_blocks),
-        else: raw_lesson()
+      cond do
+        prompt =~ "PLANO DE ENSINO" -> raw_plan()
+        prompt =~ "Confira com rigor esta aula" -> solve(prompt, wrong_blocks)
+        true -> raw_lesson()
+      end
     end)
   end
 
-  defp open(profile),
+  defp raw_plan(pages \\ 6) do
+    %{
+      levels:
+        for(
+          n <- 1..3,
+          do: %{
+            goal: "Meta #{n}",
+            pages:
+              for(p <- 1..pages//1, do: %{title: "Ideia #{n}.#{p}", points: ["Ponto #{n}.#{p}"]})
+          }
+        )
+    }
+  end
+
+  defp open(profile, level \\ nil),
     do:
       profile
       |> conn_for()
-      |> post("/api/school/lessons", %{subjectId: @subject, topic: @topic})
+      |> post("/api/school/lessons", %{subjectId: @subject, topic: @topic, level: level})
 
-  defp ready(profile) do
+  defp ready(profile, level \\ nil) do
     write_lessons()
-    assert %{"status" => "preparando"} = profile |> open() |> json_response(202)
+    assert %{"status" => "preparando"} = profile |> open(level) |> json_response(202)
     # Perguntar de novo não cria outra tarefa nem gasta a cota.
-    assert %{"status" => "preparando"} = profile |> open() |> json_response(202)
+    assert %{"status" => "preparando"} = profile |> open(level) |> json_response(202)
     assert [job] = all_enqueued(worker: CreateLesson)
     assert :ok = perform_job(CreateLesson, job.args)
-    assert %{"status" => "pronta", "lesson" => lesson} = profile |> open() |> json_response(200)
+    Repo.delete_all(Oban.Job)
+
+    assert %{"status" => "pronta", "lesson" => lesson} =
+             profile |> open(level) |> json_response(200)
+
     lesson
   end
 
@@ -151,20 +174,22 @@ defmodule OneConc.SchoolTest do
     choose = fn days, minutes -> Pace.choose(days, minutes, Plan.phase(days), 20) end
     assert %{depth: "rapida", fits: fits} = choose.(7, 60)
     assert fits < 20
-    assert %{depth: "completa", fits: 20} = choose.(50, 60)
-    assert %{depth: "detalhada", fits: 20} = choose.(90, 60)
-    assert %{depth: "detalhada", fits: 20} = choose.(300, 60)
+    assert %{depth: "completa", levels: 1, fits: 20} = choose.(50, 60)
+    # Com tempo, o aluno passa pelos três níveis de cada tópico.
+    assert %{depth: "completa", levels: 3, fits: 20} = choose.(90, 60)
+    assert %{depth: "detalhada", levels: 3, fits: 20} = choose.(300, 60)
     # Quem estuda mais por dia aprofunda mais no mesmo prazo.
     assert %{depth: "rapida"} = choose.(25, 60)
-    assert %{depth: "detalhada"} = choose.(25, 240)
-    assert %{depth: "completa", fits: 20} = choose.(nil, 60)
+    assert %{depth: "completa"} = choose.(25, 240)
+    assert %{depth: "completa", levels: 3, fits: 20} = choose.(nil, 60)
   end
 
   test "a aula nunca traz o gabarito, e a trilha mostra o próximo passo" do
     profile = user_fixture()
     lesson = ready(profile)
-    assert length(lesson["blocks"]) == 5
-    assert length(lesson["challenge"]) == 4
+    # Duas metades de três páginas, escritas e conferidas em separado.
+    assert length(lesson["blocks"]) == 6
+    assert length(lesson["challenge"]) == 8
     text = Jason.encode!(lesson)
     refute text =~ "SECRETA"
     refute text =~ "Pense no conceito"
@@ -264,6 +289,7 @@ defmodule OneConc.SchoolTest do
     assert_in_delta days.(), 1, 0.1
     assert Repo.one!(Progress).status == "concluida"
 
+    assert %{"status" => "avancar", "level" => 2} = trail(profile)["next"]
     Repo.update_all(Progress, set: [review_at: DateTime.add(DateTime.utc_now(), -1, :hour)])
     assert %{"status" => "revisar", "topic" => @topic} = trail(profile)["next"]
   end
@@ -272,14 +298,14 @@ defmodule OneConc.SchoolTest do
     profile = user_fixture()
     %{"id" => id} = ready(profile)
     right = answers(id)
-    partial = Map.put(right, "d1", [])
+    partial = Map.drop(right, ~w(d1 d2 d3))
 
     assert %{"mode" => "ja_sei", "passed" => false, "tasks" => tasks} =
              finish(profile, id, partial)
 
     assert Enum.all?(tasks, &(&1["correct"] == nil and &1["answer"] == nil))
     assert %{"mode" => "ja_sei", "passed" => true} = finish(profile, id, right)
-    assert %{"done" => 1} = trail(profile)
+    assert %{"done" => 0, "next" => %{"level" => 2, "passed" => [1]}} = trail(profile)
   end
 
   test "explicação reprovada na conferência descarta a aula, e o aluno é avisado" do
@@ -296,14 +322,86 @@ defmodule OneConc.SchoolTest do
              profile |> open() |> json_response(503)
   end
 
+  test "a reescrita sabe o que o conferente reprovou, e sobrecarga da IA não derruba a aula" do
+    {:ok, calls} = Agent.start_link(fn -> 0 end)
+
+    Req.Test.stub(OneConc.HTTP, fn conn ->
+      Agent.update(calls, &(&1 + 1))
+      Plug.Conn.send_resp(conn, 503, "{}")
+    end)
+
+    args = %{subject_id: @subject, topic: @topic, depth: "rapida", level: 1}
+    assert {:cancel, _} = perform_job(CreateLesson, args)
+    # Três rodadas pelos modelos, e só então desiste.
+    assert Agent.get(calls, & &1) >= 6
+
+    stub_ai(fn prompt ->
+      cond do
+        prompt =~ "PLANO DE ENSINO" ->
+          raw_plan()
+
+        prompt =~ "Confira com rigor esta aula" ->
+          if Agent.get_and_update(calls, &{&1, -1}) == -1,
+            do: solve(prompt, []),
+            else: prompt |> solve([1]) |> Map.put(:problems, ["O prazo citado não existe."])
+
+        true ->
+          if Agent.get(calls, & &1) == -1, do: assert(prompt =~ "O prazo citado não existe.")
+          raw_lesson()
+      end
+    end)
+
+    assert :ok = perform_job(CreateLesson, args)
+  end
+
+  test "o revisor devolve só os acentos: frase com outra mudança é ignorada" do
+    alias OneConc.School.Accents
+
+    raw = %{
+      "type" => "situacao",
+      "a" => "A investigacao nao acabou.",
+      "b" => ["Voce nao pode recusar.", 7]
+    }
+
+    stub_ai(fn prompt ->
+      assert prompt =~ "REVISÃO DE ACENTOS"
+      refute prompt =~ "situacao"
+
+      [_, _, json] = Regex.run(~r/(mudam\.\s+)(\[.*\])/s, prompt)
+
+      items =
+        for %{"n" => n, "text" => text} <- Jason.decode!(json) do
+          fixed =
+            if text =~ "investigacao",
+              do: "A investigação não acabou.",
+              else: "Você pode recusar."
+
+          %{n: n, text: fixed}
+        end
+
+      %{items: items}
+    end)
+
+    assert Accents.restore(raw, "teste") == %{
+             raw
+             | "a" => "A investigação não acabou."
+           }
+
+    # Texto já acentuado não gasta a cota.
+    stub_ai(fn _prompt -> flunk("não devia chamar a IA") end)
+    assert Accents.restore(%{"a" => "A investigação não acabou."}, "teste")
+  end
+
   test "reforço que repete a resposta da pergunta anterior é recusado" do
     raw = raw_lesson()
     same = fn b -> %{b | reinforcements: Enum.map(b.reinforcements, &%{&1 | task: b.task})} end
 
     stub_ai(fn prompt ->
-      if prompt =~ "Confira com rigor esta aula",
-        do: solve(prompt, []),
-        else: %{raw | blocks: Enum.map(raw.blocks, same)}
+      cond do
+        prompt =~ "PLANO DE ENSINO" -> raw_plan()
+        prompt =~ "Confira com rigor esta aula" -> solve(prompt, [])
+        true -> %{raw | blocks: Enum.map(raw.blocks, same)}
+      end
     end)
 
     args = %{subject_id: @subject, topic: @topic, depth: "completa"}
@@ -314,7 +412,13 @@ defmodule OneConc.SchoolTest do
     stub_ai(fn prompt ->
       refute prompt =~ "Confira com rigor esta aula"
 
-      %{raw_lesson() | goal: "Saber o que nao e crime.", title: "Investigacao e Acao: voce sabe?"}
+      if prompt =~ "PLANO DE ENSINO",
+        do: raw_plan(),
+        else: %{
+          raw_lesson()
+          | goal: "Saber o que nao e crime.",
+            title: "Investigacao e Acao: voce sabe?"
+        }
     end)
 
     args = %{subject_id: @subject, topic: @topic, depth: "completa"}
@@ -365,8 +469,8 @@ defmodule OneConc.SchoolTest do
       )
 
     Repo.update_all(Lesson, set: [chunk_ids: [Ecto.UUID.cast!(chunk)]])
-    assert %{"status" => "preparando"} = profile |> open() |> json_response(202)
-    assert %{"done" => 1} = trail(profile)
+    assert %{"status" => "preparando"} = profile |> open(1) |> json_response(202)
+    assert %{"passed" => [1]} = trail(profile)["next"]
   end
 
   test "só abre tópico do plano do aluno, e respeita o limite diário" do
@@ -454,6 +558,197 @@ defmodule OneConc.SchoolTest do
 
     assert %{"tutorEnabled" => false} =
              profile |> conn_for() |> get("/api/me") |> json_response(200)
+  end
+
+  # --- Professor ----------------------------------------------------------------------------
+
+  defp read_pages(profile, id),
+    do:
+      for(
+        {page, [{_, t} | _]} <- Lesson.pages(Repo.get!(Lesson, id)),
+        do: answer(profile, id, page, t["answer"])
+      )
+
+  test "passar no desafio abre o nível seguinte, e só o nível mais alto pede revisão" do
+    profile = user_fixture()
+    %{"id" => first, "level" => 1, "levelName" => "Fundamentos"} = ready(profile)
+    read_pages(profile, first)
+
+    assert %{"level" => 1, "advice" => %{"action" => "avancar", "level" => 2}} =
+             finish(profile, first, answers(first))
+
+    # Sem pedir nível, o Professor já manda para o próximo.
+    %{"id" => second, "level" => 2, "professor" => %{"passed" => [1]}} = ready(profile)
+    assert second != first
+    read_pages(profile, second)
+
+    assert %{"advice" => %{"action" => "avancar", "level" => 3}} =
+             finish(profile, second, answers(second))
+
+    assert [%{review_at: nil}, %{review_at: %DateTime{}}] =
+             Repo.all(from p in Progress, order_by: p.level)
+
+    %{"id" => third, "level" => 3} = ready(profile)
+    read_pages(profile, third)
+    assert %{"advice" => %{"action" => "concluir"}} = finish(profile, third, answers(third))
+    assert %{"done" => 1} = trail(profile)
+    # Um plano de ensino serviu aos três níveis.
+    assert Repo.aggregate(Syllabus, :count) == 1
+  end
+
+  test "quem erra sabe o que reler; se insiste em um nível alto demais, volta à base" do
+    profile = user_fixture()
+    %{"id" => id} = ready(profile, 2)
+    read_pages(profile, id)
+
+    assert %{"advice" => %{"action" => "rever", "pages" => [2], "text" => text}} =
+             finish(profile, id, Map.drop(answers(id), ~w(d1 d2 d3)))
+
+    assert text =~ "página 2"
+    assert %{"advice" => %{"action" => "voltar", "level" => 1}} = finish(profile, id, %{})
+    assert profile |> open(7) |> json_response(404)
+  end
+
+  test "o capítulo traz o aprofundamento, a questão resolvida e a pegadinha" do
+    [page | _] = ready(user_fixture())["blocks"]
+
+    assert %{
+             "detail" => "A origem da regra.",
+             "pitfall" => "A banca troca dolo por culpa.",
+             "solved" => %{"steps" => ["Passo um."], "conclusion" => "Logo, típico."}
+           } = page
+  end
+
+  test "aula rasa ou plano incompleto são recusados" do
+    raw = raw_lesson()
+    short = String.duplicate("Texto curto demais para ensinar. ", 4)
+    args = %{subject_id: @subject, topic: @topic, depth: "completa", level: 1}
+
+    stub_ai(fn prompt ->
+      refute prompt =~ "Confira com rigor esta aula"
+
+      if prompt =~ "PLANO DE ENSINO",
+        do: raw_plan(),
+        else: %{raw | blocks: Enum.map(raw.blocks, &%{&1 | explanation: short})}
+    end)
+
+    assert {:cancel, _} = perform_job(CreateLesson, args)
+
+    Repo.delete_all(Syllabus)
+    stub_ai(fn _prompt -> raw_plan(2) end)
+    assert {:cancel, _} = perform_job(CreateLesson, args)
+    assert Repo.aggregate(Syllabus, :count) == 0
+  end
+
+  defp seed_subject(count) do
+    for n <- 1..count do
+      %{
+        board: "CEBRASPE",
+        organ: "TESTE",
+        exam_year: 2026,
+        subject_tag: "Direito Penal",
+        subject_id: @subject,
+        area: "direito",
+        topic_tag: "Tópico #{rem(n, 3)}",
+        question_format: "multiple_choice_5",
+        statement: "Pergunta de nivelamento número #{n} sobre a teoria do crime?",
+        options: for(id <- ~w(A B C D E), do: %{"id" => id, "text" => "Opção #{id}"}),
+        correct_option_ids: ["C"],
+        official_commentary: "Comentário.",
+        origin: "ia",
+        review_status: "verificada_auto",
+        difficulty_b: Enum.at([-0.8, 0.0, 0.8], rem(n, 3))
+      }
+      |> OneConc.Exams.Question.changeset()
+      |> Repo.insert!()
+    end
+  end
+
+  defp placement(profile, path \\ "", body),
+    do: profile |> conn_for() |> post("/api/school/placements#{path}", body)
+
+  # Responde tudo e devolve o resultado.
+  defp run_placement(profile, choose) do
+    first = profile |> placement(%{subjectId: @subject}) |> json_response(200)
+
+    Enum.reduce(1..Placement.size(), first, fn n, step ->
+      assert %{"status" => "pergunta", "number" => ^n, "question" => question} = step
+      refute Jason.encode!(step) =~ ~r/correct|commentary/
+
+      profile
+      |> placement("/#{step["id"]}/answers", %{
+        questionId: question["id"],
+        selectedOption: choose.(Repo.get!(OneConc.Exams.Question, question["id"]))
+      })
+      |> json_response(200)
+    end)
+  end
+
+  test "nivelamento: acertar tudo começa no nível de prova; não saber, nos fundamentos" do
+    seed_subject(14)
+    right = fn question -> hd(question.correct_option_ids) end
+
+    strong = user_fixture()
+
+    assert %{"status" => "resultado", "level" => 3, "correct" => 10, "review" => [item | _]} =
+             run_placement(strong, right)
+
+    assert item["correct"] and item["correctOption"] == item["selected"]
+    assert %{"level" => 3, "status" => "nova"} = topic_of(strong)
+    assert %{level: 3, measured: true} = Professor.level(strong.user_id, @subject)
+
+    weak = user_fixture()
+    assert %{"level" => 1, "correct" => 0} = run_placement(weak, fn _question -> nil end)
+    assert %{"level" => 1} = topic_of(weak)
+
+    # As perguntas não voltam: sobraram só quatro.
+    assert strong |> placement(%{subjectId: @subject}) |> json_response(409)
+  end
+
+  defp topic_of(profile),
+    do:
+      Enum.find(
+        trail(profile)["topics"],
+        &(&1["subjectId"] == @subject and &1["topic"] == @topic)
+      )
+
+  test "nivelamento: retoma, ignora clique repetido e é só do dono" do
+    seed_subject(12)
+    profile = user_fixture()
+    step = profile |> placement(%{subjectId: @subject}) |> json_response(200)
+    assert step == profile |> placement(%{subjectId: @subject}) |> json_response(200)
+
+    path = "/#{step["id"]}/answers"
+    body = %{questionId: step["question"]["id"], selectedOption: nil}
+    assert profile |> placement(path, %{body | selectedOption: "Z"}) |> json_response(422)
+    assert user_fixture() |> placement(path, body) |> json_response(404)
+
+    assert %{"number" => 2} = second = profile |> placement(path, body) |> json_response(200)
+    assert second == profile |> placement(path, body) |> json_response(200)
+    assert profile |> placement(%{subjectId: "base-logica"}) |> json_response(404)
+    assert profile |> placement(%{subjectId: "inventada"}) |> json_response(404)
+  end
+
+  test "o nível da matéria acompanha os capítulos vencidos e os desafios travados" do
+    profile = user_fixture()
+    level = fn -> Professor.level(profile.user_id, @subject).level end
+
+    row = fn topic, attrs ->
+      Repo.insert!(
+        struct!(
+          %Progress{user_id: profile.user_id, subject_id: @subject, topic: topic},
+          attrs
+        )
+      )
+    end
+
+    assert level.() == 1
+    row.("A", %{level: 2, status: "concluida"})
+    assert level.() == 1
+    row.("B", %{level: 2, status: "concluida"})
+    assert level.() == 2
+    row.("C", %{level: 2, tries: 2})
+    assert level.() == 1
   end
 
   defp trail(profile), do: profile |> conn_for() |> get("/api/school") |> json_response(200)

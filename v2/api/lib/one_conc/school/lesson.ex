@@ -2,7 +2,7 @@ defmodule OneConc.School.Lesson do
   @moduledoc """
   Capítulo de livro: cada página (bloco) ensina uma ideia com texto e figura e termina com uma
   pergunta. Quem erra recebe um reforço, com outra explicação e outra pergunta. No fim, um
-  desafio decide se o aluno dominou o tópico. A mesma aula serve a todos os alunos.
+  desafio decide se o aluno dominou aquele nível do tópico. A mesma aula serve a todos os alunos.
   """
   use OneConc.Schema
 
@@ -10,6 +10,7 @@ defmodule OneConc.School.Lesson do
     field :subject_id, :string
     field :topic, :string
     field :depth, :string
+    field :level, :integer, default: 1
     field :title, :string
     field :content, :map
     field :source_references, {:array, :string}, default: []
@@ -23,7 +24,7 @@ defmodule OneConc.School.Lesson do
   def task_types, do: @types
 
   # Aulas gravadas em outro formato são reescritas quando alguém as abre.
-  @version 2
+  @version 3
   def version, do: @version
 
   @figure_types ~w(fluxo ciclo lados mapa linha_do_tempo piramide cena)
@@ -86,6 +87,11 @@ defmodule OneConc.School.Lesson do
     do: icon in @people and not (label =~ ~r/\d|firewall|servidor web|camada|protocolo|porta\b/iu)
 
   defp person?(_item), do: false
+
+  # Os modelos às vezes escrevem um texto inteiro sem acentos ("nao", "investigacao").
+  @unaccented ~r/(?<!\p{L})(nao|sao|tambem|voce|\p{L}+(cao|coes))(?!\p{L})/iu
+
+  def unaccented?(text), do: length(Regex.scan(@unaccented, text)) > 2
 
   @doc "Compara a resposta (números das opções, a partir de 1) com o gabarito."
   def correct?(task, answer), do: answer == task["answer"]
