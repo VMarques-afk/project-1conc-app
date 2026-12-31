@@ -10,7 +10,7 @@ const FIELD =
 
 /** Concurso, data da prova e tempo por dia: as três escolhas que montam o plano. */
 export function StudyGoalForm(props: {
-  study: StudyOverview;
+  study: Pick<StudyOverview, 'today' | 'contest' | 'contests' | 'examDate' | 'dailyMinutes'>;
   onSaved: () => void;
   onCancel?: () => void;
 }) {

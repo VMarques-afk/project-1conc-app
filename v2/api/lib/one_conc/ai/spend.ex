@@ -36,8 +36,43 @@ defmodule OneConc.AI.Spend do
         :count
       )
 
-    used < limit
+    used < limit and within_budget?()
   end
+
+  @doc """
+  O limite diário em dólares, que só existe com a chave paga (`AI_DAILY_BUDGET_USD`), ainda não
+  foi atingido? Com `purpose` e `share`, uma atividade só pode usar parte dele.
+  """
+  def within_budget?(purpose \\ nil, share \\ 1.0) do
+    case Application.get_env(:one_conc, :ai_daily_budget_usd) do
+      nil -> true
+      budget -> today_usd() < budget and (purpose == nil or today_usd(purpose) < budget * share)
+    end
+  end
+
+  @doc "Dólares gastos hoje. Modelo sem preço conta como o mais caro, para o limite não furar."
+  def today_usd(purpose \\ nil) do
+    prices = Application.get_env(:one_conc, :ai_prices, %{})
+
+    if prices != %{} do
+      dearest = prices |> Map.values() |> Enum.max_by(&elem(&1, 1))
+
+      query = if purpose, do: where(since(midnight()), purpose: ^purpose), else: since(midnight())
+
+      from(e in query,
+        group_by: e.model,
+        select: {e.model, sum(e.input_tokens), sum(e.output_tokens)}
+      )
+      |> Repo.all()
+      |> Enum.map(fn {model, input, output} ->
+        price(Map.get(prices, model, dearest), input, output)
+      end)
+      |> Enum.sum()
+    end
+  end
+
+  defp price({input_price, output_price}, input, output),
+    do: (input * input_price + output * output_price) / 1_000_000
 
   @doc "Pedidos feitos hoje por agente."
   def requests_today do
@@ -89,10 +124,7 @@ defmodule OneConc.AI.Spend do
 
     if Enum.all?(rows, &Map.has_key?(prices, &1.model)) do
       rows
-      |> Enum.map(fn row ->
-        {input, output} = prices[row.model]
-        (row.input_tokens * input + row.output_tokens * output) / 1_000_000
-      end)
+      |> Enum.map(&price(prices[&1.model], &1.input_tokens, &1.output_tokens))
       |> Enum.sum()
     end
   end

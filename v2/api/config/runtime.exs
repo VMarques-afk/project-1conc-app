@@ -60,6 +60,30 @@ if config_env() != :test do
       http: [ip: {0, 0, 0, 0}, port: String.to_integer(System.get_env("PORT", "4000"))]
   end
 
+  # Só com a chave paga do Gemini: limite de gasto por dia, em dólares. Ele troca os limites do plano
+  # gratuito por outros maiores, e o trabalho automático para quando o valor acaba.
+  if budget = optional.("AI_DAILY_BUDGET_USD") do
+    budget =
+      case Float.parse(budget) do
+        {value, ""} when value > 0 -> value
+        _invalid -> raise "AI_DAILY_BUDGET_USD deve ser um número maior que zero, como 5 ou 2.5."
+      end
+
+    config :one_conc,
+      ai_daily_budget_usd: budget,
+      # Preços de https://ai.google.dev/gemini-api/docs/pricing a partir de 01/01/2027.
+      ai_prices: %{
+        "gemini-3.6-flash" => {1.50, 7.50},
+        "gemini-3.8-flash" => {1.50, 7.50},
+        "gemini-3.5-flash-lite" => {0.30, 2.50},
+        "gemini-3.1-flash-lite" => {0.25, 1.50},
+        "gemini-embedding-001" => {0.15, 0.0}
+      },
+      agents: %{daily_requests: 3000, background_requests: 6000},
+      lesson_stock: %{daily: 280},
+      question_stock: %{target: 20, daily_batches: 1200}
+  end
+
   config :one_conc,
     email_only_login: email_only_login,
     supabase_url: required.("SUPABASE_URL") |> String.trim_trailing("/"),

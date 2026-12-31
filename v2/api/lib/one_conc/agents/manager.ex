@@ -6,7 +6,7 @@ defmodule OneConc.Agents.Manager do
   É código comum, sem IA: administrar não gasta nada e o resultado é sempre explicável.
   """
   import Ecto.Query
-  alias OneConc.Agents.{Agent, Brain, Rules}
+  alias OneConc.Agents.{Agent, Brain, Rules, VirtualStudent}
   alias OneConc.AI.Spend
   alias OneConc.Exams.{Assembly, Contests, Question}
   alias OneConc.Repo
@@ -230,10 +230,11 @@ defmodule OneConc.Agents.Manager do
     |> Enum.sort_by(&(&1.count / &1.target))
   end
 
-  # Três provas inteiras sem repetir questão, com um mínimo para disciplinas de peso baixo.
+  # Três provas inteiras sem repetir questão, e o bastante para cada assunto do plano de estudos.
   defp target(agent, subject) do
     total = agent.rules["subjects"] |> Enum.map(& &1["weight"]) |> Enum.sum()
-    max(10, ceil(subject["weight"] / total * Contests.question_count() * 3))
+    exams = ceil(subject["weight"] / total * Contests.question_count() * 3)
+    max(exams, length(subject["topics"]) * VirtualStudent.goals().questions)
   end
 
   # --- Comandos do administrador ------------------------------------------------------------

@@ -10,6 +10,8 @@ defmodule OneConc.Study.Plan do
   @final %{
     id: "reta_final",
     label: "Reta final",
+    intensity: 4,
+    focus: true,
     summary: "Foco no que mais pontua: questões, revisão e simulados frequentes.",
     mix: %{theory: 10, questions: 50, review: 40},
     blocks_per_day: 3,
@@ -24,6 +26,8 @@ defmodule OneConc.Study.Plan do
   @intensive %{
     id: "intensivo",
     label: "Intensivo",
+    intensity: 3,
+    focus: false,
     summary: "Edital inteiro em ritmo forte, com muita prática.",
     mix: %{theory: 25, questions: 45, review: 30},
     blocks_per_day: 3,
@@ -37,6 +41,8 @@ defmodule OneConc.Study.Plan do
   @steady %{
     id: "ritmo_constante",
     label: "Ritmo constante",
+    intensity: 2,
+    focus: false,
     summary: "Equilíbrio entre aprender, praticar e corrigir.",
     mix: %{theory: 40, questions: 35, review: 25},
     blocks_per_day: 2,
@@ -50,6 +56,8 @@ defmodule OneConc.Study.Plan do
   @deep %{
     id: "base_detalhada",
     label: "Base detalhada",
+    intensity: 1,
+    focus: false,
     summary: "Tempo para entender a fundo, errar cedo e aprimorar.",
     mix: %{theory: 55, questions: 25, review: 20},
     blocks_per_day: 2,
@@ -68,6 +76,12 @@ defmodule OneConc.Study.Plan do
   def phase(days_left) when is_integer(days_left) and days_left in 16..60, do: @intensive
   def phase(days_left) when is_integer(days_left) and days_left > 150, do: @deep
   def phase(_without_date_or_medium), do: @steady
+
+  @doc "Quando nem o plano mínimo cabe no tempo, qualquer fase corta o que rende menos pontos."
+  def phase(days_left, tight?) do
+    phase = phase(days_left)
+    %{phase | focus: phase.focus or tight?}
+  end
 
   @doc """
   Agenda de segunda a domingo. Cada disciplina traz `weight_percent`, `mastery` (0 a 1, ou
@@ -132,8 +146,8 @@ defmodule OneConc.Study.Plan do
 
   defp known(%{mastery: mastery}), do: mastery || 0.5
 
-  # Na reta final, só as disciplinas que somam 80% do retorno possível.
-  defp focus(subjects, %{id: "reta_final"}) do
+  # Na reta final ou sem tempo para o mínimo, só as disciplinas que somam 80% do retorno possível.
+  defp focus(subjects, %{focus: true}) do
     sorted = Enum.sort_by(subjects, & &1.weight_percent, :desc)
     goal = 0.8 * (sorted |> Enum.map(& &1.weight_percent) |> Enum.sum())
 
@@ -149,16 +163,20 @@ defmodule OneConc.Study.Plan do
 
   defp focus(subjects, _phase), do: subjects
 
-  # Todas entram ao menos uma vez; o restante segue o peso.
+  # Os blocos seguem o peso. Quem ficaria sem nenhum recebe um, cedido por quem tem mais.
   defp slots(subjects, total) do
-    extra = max(0, total - length(subjects))
-    more = subjects |> Assembly.allocate(extra) |> Map.new(fn {s, count} -> {s.id, count} end)
+    subjects = subjects |> Enum.sort_by(& &1.weight_percent, :desc) |> Enum.take(total)
+    counts = subjects |> Assembly.allocate(total) |> Map.new(fn {s, count} -> {s.id, count} end)
 
-    subjects
-    |> Enum.sort_by(& &1.weight_percent, :desc)
-    |> Enum.take(total)
-    |> Enum.flat_map(fn subject ->
-      count = 1 + Map.get(more, subject.id, 0)
+    counts =
+      for %{id: id} <- subjects, not is_map_key(counts, id), reduce: counts do
+        acc ->
+          {richest, count} = Enum.max_by(acc, &elem(&1, 1))
+          acc |> Map.put(richest, count - 1) |> Map.put(id, 1)
+      end
+
+    Enum.flat_map(subjects, fn subject ->
+      count = counts[subject.id]
       for turn <- 0..(count - 1), do: {subject, turn, count}
     end)
   end

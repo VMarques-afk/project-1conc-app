@@ -408,6 +408,17 @@ defmodule OneConc.SchoolTest do
     assert {:cancel, _} = perform_job(CreateLesson, args)
   end
 
+  test "capítulo pronto serve a todos os ritmos, sem escrever outra versão" do
+    write_lessons()
+    args = %{subject_id: @subject, topic: @topic, depth: "detalhada", level: 1}
+    assert :ok = perform_job(CreateLesson, args)
+
+    # Com a prova perto, o ritmo pediria uma aula rápida.
+    profile = user_fixture(%{exam_date: Date.add(Students.today(), 10)})
+    assert %{"status" => "pronta"} = profile |> open(1) |> json_response(200)
+    assert all_enqueued(worker: CreateLesson) == []
+  end
+
   test "aula sem acentos é recusada antes de gastar a conferência" do
     stub_ai(fn prompt ->
       refute prompt =~ "Confira com rigor esta aula"

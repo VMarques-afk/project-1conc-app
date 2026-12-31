@@ -73,6 +73,12 @@ export function AppLayout() {
       windowSubtitle: 'No ritmo do tempo que falta para a sua prova',
       items: [
         {
+          label: 'Meu plano até a prova',
+          description: 'O que estudar, quanto tempo e quantos pontos vale.',
+          to: '/estudos/plano',
+          badge: 'Plano',
+        },
+        {
           label: 'Minha trilha',
           description: 'Aulas passo a passo, com mini tarefas e revisões.',
           to: '/estudos/trilha',

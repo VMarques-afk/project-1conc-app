@@ -14,7 +14,7 @@ defmodule OneConc.Workers.StockQuestions do
   import Ecto.Query
   require Logger
   alias OneConc.AI
-  alias OneConc.Agents.Manager
+  alias OneConc.Agents.{Manager, VirtualStudent}
   alias OneConc.AI.{QuestionGenerator, Spend}
   alias OneConc.Catalog.Blueprints
   alias OneConc.Exams.{Question, Trends}
@@ -66,7 +66,8 @@ defmodule OneConc.Workers.StockQuestions do
     })
   end
 
-  # O tópico com menos questões em relação ao quanto ele tende a cair.
+  # O tópico com menos questões em relação ao quanto ele tende a cair. Quem já chegou à meta dos
+  # planos espera os outros.
   defp agent_topic(agent, subject_id) do
     counts =
       from(q in usable(),
@@ -77,6 +78,7 @@ defmodule OneConc.Workers.StockQuestions do
       |> Repo.all()
       |> Map.new()
 
+    goal = VirtualStudent.goals().questions
     subject = Enum.find(agent.rules["subjects"], &(&1["id"] == subject_id))
 
     %{
@@ -93,7 +95,10 @@ defmodule OneConc.Workers.StockQuestions do
     }
     |> Trends.forecast()
     |> Map.fetch!(:topics)
-    |> Enum.min_by(&(Map.get(counts, &1.topic, 0) / max(&1.share, 0.1)))
+    |> Enum.min_by(fn topic ->
+      count = Map.get(counts, topic.topic, 0)
+      {count >= goal, count / max(topic.share, 0.1)}
+    end)
     |> Map.fetch!(:topic)
   end
 

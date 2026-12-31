@@ -42,7 +42,7 @@ const ALL_BOARDS: { id: ExamBoard; style: string }[] = [
 /**
  * Rota /onboarding — Fluxo de Primeiro Acesso
  * Wizard interativo em 3 passos (Área/Concurso → Banca → Nível Atual),
- * culminando no direcionamento obrigatório para /diagnostico.
+ * que termina no plano de estudos e, dele, no teste obrigatório em /diagnostico.
  */
 export function OnboardingWizardPage() {
   const { student, updateProfile, switchArea } = useStudentSession();
@@ -77,8 +77,8 @@ export function OnboardingWizardPage() {
       onboardingCompleted: true,
     });
     if (!saved) return;
-    // Direcionamento obrigatório ao Mini-Teste Diagnóstico (/diagnostico)
-    navigate('/diagnostico', { replace: true });
+    // Primeiro o plano; o teste inicial, ainda obrigatório, sai de lá.
+    navigate('/plano-inicial', { replace: true });
   };
 
   return (
@@ -268,7 +268,7 @@ export function OnboardingWizardPage() {
                   Como você avalia seu momento atual?
                 </h1>
                 <p className="mt-1.5 text-sm text-[var(--ink-secondary)]">
-                  Em seguida, você faz um teste rápido para ajustarmos seu plano ao seu nível atual.
+                  Em seguida, você vê seu plano de estudos e faz um teste rápido para ajustá-lo.
                 </p>
               </div>
 
@@ -310,11 +310,11 @@ export function OnboardingWizardPage() {
                 <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--accent)]" />
                 <div className="text-xs leading-relaxed text-[var(--ink-secondary)]">
                   <p className="font-semibold text-[var(--ink-primary)]">
-                    Próximo passo obrigatório: Mini-Teste Diagnóstico ({areaMeta.shortName})
+                    Próximos passos: seu plano de estudos e o teste inicial ({areaMeta.shortName})
                   </p>
                   <p className="mt-1">
-                    4 questões rápidas, sem distrações. Ao finalizar, seu painel de evolução e o
-                    diagnóstico de erros já ficam prontos.
+                    Primeiro você vê o que vai estudar até a prova. Depois, 4 questões rápidas ajustam o
+                    plano ao seu nível.
                   </p>
                 </div>
               </div>
@@ -354,7 +354,7 @@ export function OnboardingWizardPage() {
                 onClick={handleFinishOnboarding}
                 className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-6 py-3 text-xs font-semibold text-white shadow-xs transition hover:bg-[var(--accent-hover)]"
               >
-                Iniciar Mini-Teste Diagnóstico
+                Ver meu plano de estudos
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             )}

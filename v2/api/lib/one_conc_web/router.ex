@@ -36,6 +36,7 @@ defmodule OneConcWeb.Router do
     get "/progress", StudentController, :progress
 
     get "/study", StudyController, :show
+    get "/study/plan", StudyController, :plan
     post "/study/time", StudyController, :add_time
     get "/study/cards", StudyController, :cards
     put "/study/cards/:id", StudyController, :rate

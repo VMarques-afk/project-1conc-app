@@ -11,8 +11,10 @@ config :one_conc,
   agents: %{daily_requests: 240, background_requests: 400},
   # Aulas adiantadas por dia, para o aluno não esperar (cada uma usa 2 pedidos).
   lesson_stock: %{daily: 30},
-  # Dólares por milhão de tokens, {entrada, saída}. Vazio no plano gratuito.
-  # Exemplo: %{"nome-do-modelo" => {0.10, 0.40}}
+  # Material que cada assunto dos planos de estudo precisa ter, além dos três níveis do capítulo.
+  stock_goals: %{questions: 30, cards: 24},
+  # Dólares por milhão de tokens, {entrada, saída}. Vazio no plano gratuito; com a chave paga,
+  # `runtime.exs` preenche.
   ai_prices: %{},
   ai_models: ["gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite"],
   # Chat precisa responder em poucos segundos, por isso começa pelo modelo mais rápido.

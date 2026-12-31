@@ -18,6 +18,7 @@ import type {
   StudyArea,
   StudyCard,
   StudyOverview,
+  StudyPlan,
 } from '../types/mvp.ts';
 import type {
   AgentForecast,
@@ -111,6 +112,11 @@ export const api = {
   progress: () => request<StudentProgress>('GET', '/progress'),
 
   study: () => request<StudyOverview>('GET', '/study'),
+  studyPlan: (contestId: string | null) =>
+    request<StudyPlan>(
+      'GET',
+      `/study/plan${contestId ? `?contest=${encodeURIComponent(contestId)}` : ''}`
+    ),
   studyCards: (subjectId: string | null) =>
     request<{ items: StudyCard[] }>(
       'GET',

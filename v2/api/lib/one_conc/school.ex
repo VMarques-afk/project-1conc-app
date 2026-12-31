@@ -144,7 +144,7 @@ defmodule OneConc.School do
          {:ok, rows, level} <- choose_level(profile, subject.id, topic, level) do
       progress = Enum.find(rows, &(&1.level == level))
 
-      case started(progress) || find(subject_id, topic, pace(profile).depth, level) do
+      case started(progress) || ready(subject_id, topic, pace(profile).depth, level) do
         nil -> prepare(profile, subject.id, topic, level)
         lesson -> {:ok, lesson, enroll(profile.user_id, lesson, progress)}
       end
@@ -260,7 +260,7 @@ defmodule OneConc.School do
         {:ok, :preparing, level}
 
       %{state: "cancelled", age: age} when age < @retry_after_seconds ->
-        fallback(profile, subject_id, topic, level)
+        {:error, :lesson_unavailable}
 
       _none ->
         with :ok <- Quota.consume(profile.user_id, :lesson) do
@@ -270,13 +270,12 @@ defmodule OneConc.School do
     end
   end
 
-  # Aula em outra profundidade é melhor que nenhuma.
-  defp fallback(profile, subject_id, topic, level) do
-    case Enum.find_value(Pace.depths(), &find(subject_id, topic, &1, level)) do
-      nil -> {:error, :lesson_unavailable}
-      lesson -> {:ok, lesson, enroll(profile.user_id, lesson, nil)}
-    end
-  end
+  @doc """
+  A aula já escrita deste nível: na profundidade pedida ou, se não houver, em outra. Escrever uma
+  versão para cada ritmo multiplicaria o gasto e a espera.
+  """
+  def ready(subject_id, topic, depth, level),
+    do: Enum.find_value(Enum.uniq([depth | Pace.depths()]), &find(subject_id, topic, &1, level))
 
   def last_job(args) do
     worker = inspect(CreateLesson)

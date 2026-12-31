@@ -5,7 +5,7 @@ defmodule OneConc.Study do
   alias OneConc.Exams.{Attempt, Contests, Slots}
   alias OneConc.{Progress, Repo, Students}
   alias OneConc.School.Books
-  alias OneConc.Study.{Cards, Plan}
+  alias OneConc.Study.{Cards, Plan, Program}
 
   @history 20
   @days_of_time 14
@@ -18,7 +18,93 @@ defmodule OneConc.Study do
     base = subjects(profile, contest)
     ids = Enum.map(base, & &1.id)
     days_left = days_left(profile, today)
-    phase = Plan.phase(days_left)
+    phase = Plan.phase(days_left, load(profile, base, days_left).id == "apertado")
+    %{measured: measured, corrections: corrections, missed: missed} = measure(profile, base)
+
+    %{
+      today: today,
+      contest: contest && Map.take(contest, ~w(id organ role board status)a),
+      contests: contests(profile),
+      exam_date: profile.exam_date,
+      days_left: days_left,
+      daily_minutes: profile.daily_minutes,
+      phase: phase,
+      subjects: Enum.map(measured, &Map.drop(&1, [:syllabus_topics, :weak_topics, :area])),
+      week: Plan.week(measured, phase, profile.daily_minutes, Date.beginning_of_week(today)),
+      next_exam: next_exam(profile, contest, phase, today),
+      history: history(profile.user_id, ids),
+      time: time(profile.user_id, today),
+      corrections: corrections,
+      missed_cards: Enum.take(missed, 8)
+    }
+  end
+
+  @doc """
+  O plano completo, de hoje até a prova: os planos mínimo e máximo do agente do concurso, o que
+  cabe no tempo do aluno e o calendário. Com `contest_id`, mostra o plano de outro concurso sem
+  mudar a escolha do aluno.
+  """
+  def program(profile, contest_id \\ nil) do
+    with {:ok, contest} <- preview(profile, contest_id) do
+      today = Students.today()
+      base = subjects(profile, contest)
+      days_left = days_left(profile, today)
+      exam_date = Date.add(today, days_left || Program.default_days())
+      budget = Program.budget(base)
+      done = Program.done(profile.user_id)
+      load = load(profile, base, days_left)
+      %{measured: measured} = measure(profile, base)
+
+      days =
+        Program.calendar(
+          measured,
+          today,
+          exam_date,
+          profile.daily_minutes,
+          load.id == "apertado"
+        )
+
+      phase = Plan.phase(days_left)
+      exams = Program.exam_dates(next_exam(profile, contest, phase, today).date, exam_date)
+
+      {:ok,
+       budget
+       |> Program.present(days, exams, done)
+       |> Map.merge(%{
+         today: today,
+         contest: contest && Map.take(contest, ~w(id organ role board status)a),
+         mine: (contest && contest.id) == profile.target_contest,
+         contests: contests(profile),
+         # A data do aluno, que pode já ter passado, e a usada no plano.
+         exam_date: profile.exam_date,
+         plan_until: exam_date,
+         assumed_date: days_left == nil,
+         days: Date.diff(exam_date, today),
+         daily_minutes: profile.daily_minutes,
+         load: load
+       })}
+    end
+  end
+
+  defp preview(profile, nil), do: {:ok, contest(profile)}
+  defp preview(_profile, contest_id), do: Contests.fetch(contest_id)
+
+  defp load(profile, subjects, days_left) do
+    subjects
+    |> Program.budget()
+    |> Program.load(
+      Program.done(profile.user_id),
+      days_left || Program.default_days(),
+      profile.daily_minutes
+    )
+  end
+
+  defp contests(profile),
+    do: Enum.map(Contests.list(profile.area), &Map.take(&1, ~w(id organ role board area)a))
+
+  # Junta às disciplinas o que o aluno já mostrou saber, em provas e em cards.
+  defp measure(profile, base) do
+    ids = Enum.map(base, & &1.id)
     %{states: states, corrections: corrections} = Progress.study(profile, base)
     states = Map.new(states, &{&1.subject_id, &1})
     cards = Cards.counts(profile.user_id, ids)
@@ -48,23 +134,7 @@ defmodule OneConc.Study do
         })
       end)
 
-    %{
-      today: today,
-      contest: contest && Map.take(contest, ~w(id organ role board status)a),
-      contests:
-        Enum.map(Contests.list(profile.area), &Map.take(&1, ~w(id organ role board area)a)),
-      exam_date: profile.exam_date,
-      days_left: days_left,
-      daily_minutes: profile.daily_minutes,
-      phase: phase,
-      subjects: Enum.map(measured, &Map.drop(&1, [:syllabus_topics, :weak_topics, :area])),
-      week: Plan.week(measured, phase, profile.daily_minutes, Date.beginning_of_week(today)),
-      next_exam: next_exam(profile, contest, phase, today),
-      history: history(profile.user_id, ids),
-      time: time(profile.user_id, today),
-      corrections: corrections,
-      missed_cards: Enum.take(missed, 8)
-    }
+    %{measured: measured, corrections: corrections, missed: missed}
   end
 
   # Tópicos com mais erros primeiro.

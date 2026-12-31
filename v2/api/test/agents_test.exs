@@ -2,11 +2,19 @@ defmodule OneConc.AgentsTest do
   use OneConc.Case
   use Oban.Testing, repo: OneConc.Repo
   alias OneConc.Agents
-  alias OneConc.Agents.{Agent, Manager, Rules}
+  alias OneConc.Agents.{Agent, Manager, Rules, VirtualStudent}
   alias OneConc.AI.Spend
   alias OneConc.Content.Review
+  alias OneConc.School.Lesson
   alias OneConc.Exams.{Contests, PastExams, Question, Trends}
-  alias OneConc.Workers.{ImportPastExam, StockQuestions}
+
+  alias OneConc.Workers.{
+    ConfirmContent,
+    CreateLesson,
+    ImportPastExam,
+    StockLessons,
+    StockQuestions
+  }
 
   @topics ["Infrações e Penalidades", "Crimes de Trânsito"]
 
@@ -97,6 +105,112 @@ defmodule OneConc.AgentsTest do
         %{questions: questions}
       end
     end)
+  end
+
+  describe "alunos virtuais" do
+    @subject "pol-transito"
+
+    defp lesson(topic, level, attrs \\ %{}) do
+      Repo.insert!(
+        struct!(
+          Lesson,
+          Map.merge(
+            %{
+              subject_id: @subject,
+              topic: topic,
+              depth: "detalhada",
+              level: level,
+              title: "Capítulo",
+              content: %{"version" => Lesson.version()}
+            },
+            attrs
+          )
+        )
+      )
+    end
+
+    test "sem aluno real, escrevem os fundamentos de tudo antes do segundo nível" do
+      contest_fixture("um")
+      # Dois concursos com os mesmos assuntos não pedem o mesmo capítulo duas vezes.
+      contest_fixture("dois")
+
+      assert VirtualStudent.path() |> Enum.sort() ==
+               Enum.sort(for t <- @topics, do: {@subject, t})
+
+      assert :ok = perform_job(StockLessons, %{})
+
+      assert [%{args: %{"level" => 1, "stock" => true} = first}] =
+               all_enqueued(worker: CreateLesson)
+
+      # O que já foi tentado hoje dá a vez ao próximo.
+      assert %{level: 1, topic: second} = VirtualStudent.next_chapter()
+      assert Enum.sort([first["topic"], second]) == Enum.sort(@topics)
+
+      for topic <- @topics, do: lesson(topic, 1)
+      assert %{level: 2} = VirtualStudent.next_chapter()
+      for topic <- @topics, level <- 2..3, do: lesson(topic, level)
+      assert VirtualStudent.next_chapter() == nil
+      assert {:cancel, _} = perform_job(StockLessons, %{})
+    end
+
+    test "o painel mostra o que falta, sem criar contas" do
+      contest_fixture("um")
+      Manager.run()
+      lesson(hd(@topics), 1)
+      for _ <- 1..40, do: question(%{})
+
+      %{total: total, contests: contests} = VirtualStudent.coverage()
+      assert contests == %{"concurso-um" => total}
+
+      assert %{topics: 2, chapters: 1, chapters_goal: 6, questions: 40, questions_goal: 60} =
+               total
+
+      # Um terço do capítulo e as questões completas de um assunto: (1/3 + 1) de 6 partes. As dez
+      # questões a mais não escondem a falta no outro assunto.
+      assert total.percent == 22
+      assert Repo.aggregate(OneConc.Students.Profile, :count) == 0
+    end
+  end
+
+  describe "limite de gasto em dólares" do
+    setup do
+      put = &Application.put_env(:one_conc, &1, &2)
+      old = Application.fetch_env!(:one_conc, :ai_prices)
+
+      on_exit(fn ->
+        put.(:ai_prices, old)
+        Application.delete_env(:one_conc, :ai_daily_budget_usd)
+      end)
+
+      put.(:ai_prices, %{"barato" => {0.1, 1.0}, "caro" => {1.0, 10.0}})
+      put.(:ai_daily_budget_usd, 4.0)
+    end
+
+    defp spend(purpose, model, output),
+      do: Spend.record(model, [purpose: purpose], %{"candidatesTokenCount" => output}, true)
+
+    test "para o trabalho automático quando o valor do dia acaba" do
+      contest_fixture("um")
+      spend("aulas_estoque", "barato", 1_000_000)
+      assert_in_delta Spend.today_usd(), 1.0, 0.001
+      assert Spend.background_room?()
+
+      # Modelo sem preço conta como o mais caro.
+      spend("aulas_estoque", "desconhecido", 300_000)
+      assert_in_delta Spend.today_usd(), 4.0, 0.001
+      refute Spend.background_room?()
+      assert {:cancel, _} = perform_job(StockLessons, %{})
+      assert all_enqueued(worker: CreateLesson) == []
+    end
+
+    test "o motor de confirmação usa no máximo um quarto" do
+      spend("confirmacao", "barato", 900_000)
+      assert Spend.within_budget?("confirmacao", 0.25)
+      spend("confirmacao", "barato", 200_000)
+      refute Spend.within_budget?("confirmacao", 0.25)
+      assert Spend.background_room?()
+      assert {:cancel, _} = perform_job(ConfirmContent, %{})
+    end
   end
 
   describe "gerente" do

@@ -4,11 +4,12 @@ defmodule OneConc.Agents.Brain do
   ao administrador. O Gerente executa essas prioridades; os agentes elaboram as questões.
   """
   import Ecto.Query
-  alias OneConc.Agents.{Agent, Manager}
+  alias OneConc.Agents.{Agent, Manager, VirtualStudent}
   alias OneConc.AI.Spend
   alias OneConc.Confirmation
   alias OneConc.Exams.{Attempt, Contests, Question}
   alias OneConc.{Repo, Students}
+  alias OneConc.Study.Program
 
   @doc "Prioridade de cada concurso: situação do edital, alunos que o escolheram e prova próxima."
   def priorities do
@@ -39,6 +40,7 @@ defmodule OneConc.Agents.Brain do
     students = students_by_contest()
     agents = Repo.all(from a in Agent, order_by: [desc: a.priority, asc: a.organ])
     config = Application.fetch_env!(:one_conc, :agents)
+    coverage = VirtualStudent.coverage()
 
     %{
       agents:
@@ -51,12 +53,18 @@ defmodule OneConc.Agents.Brain do
             requests_today: Map.get(used, agent.id, 0),
             students: length(Map.get(students, "concurso-" <> agent.contest_slug, [])),
             questions: Map.get(questions, agent.id, %{usable: 0, rejected: 0}),
-            gaps: length(Manager.gaps(agent))
+            gaps: length(Manager.gaps(agent)),
+            plan: Program.hours(agent.rules),
+            # `nil` para o agente aposentado, que não tem mais plano.
+            stock: coverage.contests["concurso-" <> agent.contest_slug]
           })
         end),
       # Concurso sem disciplina reconhecida não tem agente nem prova: alguém precisa corrigir.
       unassigned: unassigned(agents),
+      stock: coverage.total,
       spending: %{
+        daily_budget_usd: Application.get_env(:one_conc, :ai_daily_budget_usd),
+        spent_today_usd: Spend.today_usd(),
         daily_requests: config.daily_requests,
         background_requests: config.background_requests,
         today: Spend.summary(:purpose, 1),

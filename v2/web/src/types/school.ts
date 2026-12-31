@@ -215,6 +215,22 @@ export interface ExamAgent {
   students: number;
   questions: { usable: number; rejected: number };
   gaps: number;
+  /** Horas dos planos de estudo mínimo e máximo. */
+  plan: { min: number; max: number };
+  stock: PlanStock | null;
+}
+
+/** Material já guardado para os planos de estudo. */
+export interface PlanStock {
+  topics: number;
+  chapters: number;
+  chaptersGoal: number;
+  questions: number;
+  questionsGoal: number;
+  cards: number;
+  cardsGoal: number;
+  percent: number;
+  hours: number;
 }
 
 export interface SpendRow {
@@ -229,7 +245,11 @@ export interface SpendRow {
 export interface BrainOverview {
   agents: ExamAgent[];
   unassigned: Array<{ slug: string; title: string; organ: string; board: string }>;
+  stock: PlanStock;
   spending: {
+    /** Só com a chave paga. */
+    dailyBudgetUsd: number | null;
+    spentTodayUsd: number | null;
     dailyRequests: number;
     backgroundRequests: number;
     today: SpendRow[];

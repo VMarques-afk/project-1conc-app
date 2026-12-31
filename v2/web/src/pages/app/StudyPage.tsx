@@ -137,6 +137,21 @@ function StudyBoard({ study, reload }: { study: StudyOverview; reload: () => Pro
       )}
 
       <Link
+        to="/estudos/plano"
+        className="flex items-center justify-between gap-4 rounded-3xl border-2 border-[var(--accent)] bg-[var(--surface-card)] px-6 py-4 transition hover:bg-[var(--accent-soft)]"
+      >
+        <span>
+          <span className="block text-base font-bold text-[var(--ink-primary)]">
+            Meu plano até a prova
+          </span>
+          <span className="block text-sm text-[var(--ink-secondary)]">
+            Mês a mês: o que estudar, quanto tempo e quantos pontos vale cada matéria.
+          </span>
+        </span>
+        <ArrowRight className="h-5 w-5 shrink-0 text-[var(--accent)]" />
+      </Link>
+
+      <Link
         to="/estudos/trilha"
         className="flex items-center justify-between gap-4 rounded-3xl bg-[var(--accent)] px-6 py-5 text-white transition hover:bg-[var(--accent-hover)]"
       >

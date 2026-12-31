@@ -174,6 +174,11 @@ defmodule OneConcWeb.StudyController do
 
   def show(conn, _params), do: Json.ok(conn, Study.overview(conn.assigns.profile))
 
+  def plan(conn, params) do
+    with {:ok, plan} <- Study.program(conn.assigns.profile, params["contest"]),
+         do: Json.ok(conn, plan)
+  end
+
   def cards(conn, params),
     do: Json.ok(conn, %{items: Study.deck(conn.assigns.profile, params["subjectId"])})
 

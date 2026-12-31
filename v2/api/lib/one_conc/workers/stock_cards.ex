@@ -1,6 +1,7 @@
 defmodule OneConc.Workers.StockCards do
   @moduledoc """
-  Cria cards de estudo para as disciplinas que os alunos estão estudando.
+  Cria cards de estudo: primeiro para as disciplinas que os alunos estão estudando, depois para
+  os planos de todos os concursos, na frente dos alunos virtuais.
 
   Os do acervo são cópia fiel dos trechos. Os da IA passam por um segundo modelo, que descarta
   os que tiverem erro.
@@ -11,7 +12,9 @@ defmodule OneConc.Workers.StockCards do
     unique: [period: :infinity, states: [:available, :scheduled]]
 
   require Logger
+  alias OneConc.Agents.VirtualStudent
   alias OneConc.AI
+  alias OneConc.Catalog.Blueprints
   alias OneConc.Content.Knowledge
   alias OneConc.{Repo, Students, Study}
   alias OneConc.Study.Cards
@@ -26,7 +29,7 @@ defmodule OneConc.Workers.StockCards do
     Cards.sync_library()
 
     with true <- AI.configured?() and AI.Spend.background_room?(),
-         {subject, topic} <- emptiest() do
+         {subject, topic} <- emptiest() || ahead() do
       generate(subject, topic)
     else
       _nothing_to_do -> {:cancel, "nada a criar agora"}
@@ -47,6 +50,11 @@ defmodule OneConc.Workers.StockCards do
     |> Enum.uniq_by(fn {subject, topic} -> {subject.id, topic} end)
     |> Enum.shuffle()
     |> List.first()
+  end
+
+  defp ahead do
+    with {subject_id, topic} <- VirtualStudent.next_cards(@batch),
+         do: {Blueprints.subject(subject_id), topic}
   end
 
   defp generate(subject, topic) do

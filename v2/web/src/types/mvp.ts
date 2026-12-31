@@ -237,6 +237,55 @@ export interface StudyOverview {
   corrections: Array<ReviewCard & { subjectId: string }>;
 }
 
+export interface PlanDay {
+  date: string;
+  /** `topic` é a posição em `StudyPlan.topics`. */
+  blocks: Array<{ topic: number; minutes: number }>;
+}
+
+export interface PlanMonth {
+  month: string;
+  phases: string[];
+  /** 1 (começo do plano) a 4 (reta final). */
+  intensity: number;
+  mix: { theory: number; questions: number; review: number };
+  exams: number;
+  days: PlanDay[];
+}
+
+export interface StudyPlan
+  extends Pick<StudyOverview, 'today' | 'contest' | 'contests' | 'examDate' | 'dailyMinutes'> {
+  /** Falso quando o aluno só olha o plano de outro concurso. */
+  mine: boolean;
+  planUntil: string;
+  assumedDate: boolean;
+  days: number;
+  load: {
+    id: 'folgado' | 'equilibrado' | 'apertado';
+    availableHours: number;
+    min: { hours: number; minutesPerDay: number | null };
+    max: { hours: number; minutesPerDay: number | null };
+  };
+  subjects: Array<{
+    id: string;
+    name: string;
+    points: number;
+    minHours: number;
+    maxHours: number;
+    doneHours: number;
+    plannedMinutes: number;
+  }>;
+  topics: Array<{
+    subjectId: string;
+    topic: string;
+    minHours: number;
+    maxHours: number;
+    plannedMinutes: number;
+    material: { chapters: number; questions: number; cards: number };
+  }>;
+  months: PlanMonth[];
+}
+
 export interface StudyCard {
   id: string;
   subjectId: string;

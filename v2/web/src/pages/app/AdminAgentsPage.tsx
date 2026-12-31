@@ -5,7 +5,7 @@ import { ApiErrorNotice } from '../../components/mvp/ApiErrorNotice.tsx';
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
 import { useApi } from '../../hooks.ts';
 import { api, errorMessage, formatDateTime } from '../../services/api.ts';
-import type { AgentForecast, BrainOverview, ExamAgent, SpendRow } from '../../types/school.ts';
+import type { AgentForecast, BrainOverview, ExamAgent, PlanStock, SpendRow } from '../../types/school.ts';
 
 const card = 'rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6';
 const small =
@@ -73,6 +73,8 @@ function Brain() {
         </div>
       )}
 
+      <Stock stock={data.stock} agents={active} />
+
       <Confirmation confirmation={data.confirmation} />
 
       <Spending spending={data.spending} />
@@ -90,6 +92,55 @@ function Brain() {
 
       <Students students={data.students} />
     </div>
+  );
+}
+
+function Stock({ stock, agents }: { stock: PlanStock; agents: ExamAgent[] }) {
+  const rows = agents
+    .flatMap((a) => (a.stock ? [{ id: a.id, organ: a.organ, stock: a.stock }] : []))
+    .sort((a, b) => b.stock.percent - a.stock.percent);
+  const count = (value: number, goal: number) =>
+    `${value.toLocaleString('pt-BR')} de ${goal.toLocaleString('pt-BR')}`;
+
+  return (
+    <section className={card}>
+      <h2 className="text-lg font-bold text-[var(--ink-primary)]">
+        Alunos virtuais: {stock.percent}% do material pronto
+      </h2>
+      <p className="mt-1 max-w-3xl text-sm text-[var(--ink-secondary)]">
+        Um por concurso, seguindo o plano de estudos na frente dos alunos reais. O que falta é criado
+        uma vez e fica guardado para todos. Hoje são cerca de {stock.hours.toLocaleString('pt-BR')}{' '}
+        horas de conteúdo.
+      </p>
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full min-w-[640px] text-left text-sm tabular-nums">
+          <thead className="text-xs text-[var(--ink-secondary)]">
+            <tr>
+              <th className="py-2 pr-4 font-semibold">Concurso</th>
+              <th className="py-2 pr-4 text-right font-semibold">Pronto</th>
+              <th className="py-2 pr-4 text-right font-semibold">Capítulos</th>
+              <th className="py-2 pr-4 text-right font-semibold">Questões</th>
+              <th className="py-2 text-right font-semibold">Cards</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[{ id: 'total', organ: 'Todos, sem repetir assuntos', stock }, ...rows].map((r) => (
+              <tr key={r.id} className="border-t border-[var(--border-subtle)]">
+                <td className="py-2 pr-4 font-semibold">{r.organ}</td>
+                <td className="py-2 pr-4 text-right">{r.stock.percent}%</td>
+                <td className="py-2 pr-4 text-right">
+                  {count(r.stock.chapters, r.stock.chaptersGoal)}
+                </td>
+                <td className="py-2 pr-4 text-right">
+                  {count(r.stock.questions, r.stock.questionsGoal)}
+                </td>
+                <td className="py-2 text-right">{count(r.stock.cards, r.stock.cardsGoal)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
@@ -181,6 +232,8 @@ function Spending({ spending }: { spending: BrainOverview['spending'] }) {
       <p className="mt-1 text-sm text-[var(--ink-secondary)]">
         Verba dos agentes: {spending.dailyRequests} pedidos por dia. Teto do trabalho automático:{' '}
         {spending.backgroundRequests} por dia.
+        {spending.dailyBudgetUsd !== null &&
+          ` Gasto de hoje: US$ ${(spending.spentTodayUsd ?? 0).toFixed(2)} de US$ ${spending.dailyBudgetUsd.toFixed(2)}.`}
       </p>
       {rows.length === 0 ? (
         <p className="mt-4 text-sm text-[var(--ink-muted)]">Nenhum pedido no período.</p>
@@ -277,6 +330,10 @@ function AgentCard({ agent, onDone }: { agent: ExamAgent; onDone: () => void }) 
         <Fact label="Verba de hoje" value={`${agent.requestsToday} de ${agent.dailyRequests}`} />
         <Fact label="Alunos" value={agent.students} />
         <Fact label="Disciplinas a completar" value={agent.gaps} />
+        <Fact
+          label="Plano de estudos"
+          value={`${Math.round(agent.plan.min)} a ${Math.round(agent.plan.max)} h`}
+        />
         <Fact label="Versão das regras" value={agent.rulesVersion} />
       </dl>
 

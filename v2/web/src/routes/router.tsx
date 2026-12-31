@@ -14,6 +14,7 @@ import { ExamRunnerPage } from '../pages/exam/ExamRunnerPage.tsx';
 import { ExamResultPage } from '../pages/exam/ExamResultPage.tsx';
 import { EvolutionDashboardPage } from '../pages/app/EvolutionDashboardPage.tsx';
 import { StudyPage } from '../pages/app/StudyPage.tsx';
+import { FirstPlanPage, StudyPlanPage } from '../pages/app/StudyPlanPage.tsx';
 import { TrailPage } from '../pages/app/TrailPage.tsx';
 import { LessonPage } from '../pages/app/LessonPage.tsx';
 import { PlacementPage } from '../pages/app/PlacementPage.tsx';
@@ -68,6 +69,10 @@ export const appRouter = createBrowserRouter([
         element: <OnboardingWizardPage />,
       },
       {
+        path: '/plano-inicial',
+        element: <FirstPlanPage />,
+      },
+      {
         element: <ExamFocusLayout />,
         children: [
           {
@@ -97,6 +102,10 @@ export const appRouter = createBrowserRouter([
           {
             path: '/estudos',
             element: <StudyPage />,
+          },
+          {
+            path: '/estudos/plano',
+            element: <StudyPlanPage />,
           },
           {
             path: '/estudos/trilha',

@@ -40,9 +40,13 @@ defmodule OneConc.Workers.CreateLesson do
 end
 
 defmodule OneConc.Workers.StockLessons do
-  @moduledoc "Adianta as próximas aulas da trilha de cada aluno, uma por vez, dentro da verba."
+  @moduledoc """
+  Adianta aulas, uma por vez, dentro da verba: primeiro as próximas da trilha de cada aluno real,
+  depois as que os alunos virtuais encontrariam nos planos de todos os concursos.
+  """
   use Oban.Worker, queue: :maintenance, max_attempts: 1
   import Ecto.Query
+  alias OneConc.Agents.VirtualStudent
   alias OneConc.AI
   alias OneConc.{Repo, School, Students}
   alias OneConc.School.Professor
@@ -55,7 +59,7 @@ defmodule OneConc.Workers.StockLessons do
     %{daily: daily} = Application.fetch_env!(:one_conc, :lesson_stock)
 
     with true <- AI.configured?() and AI.Spend.background_room?() and today() < daily,
-         %{} = args <- next_missing() do
+         %{} = args <- next_missing() || VirtualStudent.next_chapter() do
       args |> Map.put(:stock, true) |> CreateLesson.new() |> Oban.insert!()
       :ok
     else
@@ -83,7 +87,7 @@ defmodule OneConc.Workers.StockLessons do
 
         # Uma tentativa recente, mesmo com falha, dá a vez para a próxima aula.
         if args.level <= if(trail.pace.levels == 1, do: topic.level, else: Professor.top()) and
-             School.find(args.subject_id, args.topic, args.depth, args.level) == nil and
+             School.ready(args.subject_id, args.topic, args.depth, args.level) == nil and
              School.last_job(args) == nil,
            do: args
       end)

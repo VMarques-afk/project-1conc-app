@@ -2,7 +2,7 @@ defmodule OneConc.StudyTest do
   use OneConc.Case
   use Oban.Testing, repo: OneConc.Repo
   alias OneConc.Students
-  alias OneConc.Study.{Cards, Plan}
+  alias OneConc.Study.{Cards, Plan, Program}
   alias OneConc.Workers.StockCards
 
   defp get_study(profile), do: profile |> conn_for() |> get("/api/study") |> json_response(200)
@@ -165,6 +165,167 @@ defmodule OneConc.StudyTest do
     assert weak != [] and Enum.uniq(weak) == [topic]
     subject = Enum.find(study["subjects"], &(&1["id"] == "pol-penal"))
     assert %{"reviewed" => 1, "strength" => +0.0} = subject["cards"]
+  end
+
+  describe "plano até a prova" do
+    defp get_plan(profile, query \\ ""),
+      do: profile |> conn_for() |> get("/api/study/plan" <> query)
+
+    defp minutes(plan),
+      do: for(m <- plan["months"], d <- m["days"], b <- d["blocks"], do: b["minutes"])
+
+    test "vai de hoje à véspera da prova, sem dia nem tópico em branco" do
+      contest_fixture()
+      profile = user_fixture(%{area: "policial"})
+      date = Date.add(Students.today(), 300)
+      choose(profile, %{targetContest: "concurso-inss-teste", examDate: date, dailyMinutes: 60})
+      plan = profile |> get_plan() |> json_response(200)
+
+      days = Enum.flat_map(plan["months"], & &1["days"])
+
+      assert Enum.map(days, & &1["date"]) ==
+               Enum.map(Date.range(Students.today(), Date.add(date, -1)), &to_string/1)
+
+      assert Enum.all?(days, &(&1["blocks"] != []))
+      assert Enum.sum(minutes(plan)) == 300 * 60
+      assert Enum.all?(plan["topics"], &(&1["plannedMinutes"] > 0))
+
+      # A soma por disciplina e por tópico bate com o calendário.
+      for list <- ["topics", "subjects"],
+          do: assert(plan[list] |> Enum.map(& &1["plannedMinutes"]) |> Enum.sum() == 18_000)
+
+      assert Enum.map(plan["subjects"], & &1["points"]) == [70.0, 30.0]
+      assert for(s <- plan["subjects"], do: s["minHours"] < s["maxHours"]) == [true, true]
+      # O peso cresce conforme a prova chega.
+      intensity = Enum.map(plan["months"], & &1["intensity"])
+      assert intensity == Enum.sort(intensity)
+      assert {List.first(intensity), List.last(intensity)} == {1, 4}
+      refute plan["assumedDate"]
+    end
+
+    test "a semana atual é a mesma da página de Estudos, com ou sem tempo de sobra" do
+      contest_fixture()
+      profile = user_fixture()
+
+      for {days, minutes} <- [{300, 60}, {40, 15}, {5, 60}] do
+        date = Date.add(Students.today(), days)
+
+        choose(profile, %{
+          targetContest: "concurso-inss-teste",
+          examDate: date,
+          dailyMinutes: minutes
+        })
+
+        profile = Repo.reload!(profile)
+        plan = profile |> get_plan() |> json_response(200)
+        study = get_study(profile)
+        today = to_string(Students.today())
+
+        planned =
+          for m <- plan["months"], d <- m["days"], d["date"] == today, b <- d["blocks"] do
+            topic = Enum.at(plan["topics"], b["topic"])
+            {topic["subjectId"], topic["topic"], b["minutes"]}
+          end
+
+        shown =
+          for d <- study["week"],
+              d["date"] == today,
+              b <- d["blocks"],
+              do: {b["subjectId"], b["topic"], b["minutes"]}
+
+        assert planned == shown
+      end
+    end
+
+    test "sem data usa 12 meses; olhar outro concurso não muda a escolha" do
+      contest_fixture()
+      profile = user_fixture()
+      assert %{"assumedDate" => true, "days" => 365} = profile |> get_plan() |> json_response(200)
+
+      assert %{"contest" => %{"organ" => "INSS"}, "mine" => false} =
+               profile |> get_plan("?contest=concurso-inss-teste") |> json_response(200)
+
+      assert Repo.reload!(profile).target_contest == nil
+      assert profile |> get_plan("?contest=concurso-falso") |> json_response(404)
+    end
+
+    test "prova hoje não quebra o plano" do
+      profile = user_fixture(%{exam_date: Students.today()})
+
+      assert %{"days" => 0, "months" => [], "load" => %{"min" => %{"minutesPerDay" => nil}}} =
+               profile |> get_plan() |> json_response(200)
+    end
+
+    test "o tempo do aluno fica entre o mínimo e o máximo, e o que já estudou conta" do
+      budget =
+        Program.budget([
+          %{id: "a", name: "A", weight_percent: 60, syllabus_topics: ~w(t1 t2)},
+          %{id: "b", name: "B", weight_percent: 40, syllabus_topics: ~w(t3 t4)}
+        ])
+
+      # 24 h no mínimo e 80 h no máximo.
+      load = fn done, days -> Program.load(budget, done, days, 60) end
+      assert %{id: "apertado", min: %{hours: 24.0, minutes_per_day: 144}} = load.(%{}, 10)
+      assert %{id: "equilibrado", max: %{hours: 80.0}} = load.(%{}, 30)
+      assert load.(%{}, 80).id == "folgado"
+      # Sobra de uma matéria não paga a falta da outra.
+      assert load.(%{"a" => 14.4}, 10).id == "equilibrado"
+      assert load.(%{"a" => 500.0}, 9).id == "apertado"
+    end
+
+    test "o tempo de cada matéria acompanha os pontos, e nenhuma some" do
+      weights = [a: 30, b: 20, c: 20, d: 15, e: 7.5, f: 7.5]
+
+      subjects =
+        for {id, weight} <- weights,
+            do: %{
+              id: id,
+              name: "#{id}",
+              weight_percent: weight,
+              mastery: nil,
+              syllabus_topics: ["t1", "t2"],
+              weak_topics: []
+            }
+
+      minutes = fn subjects ->
+        for day <- Program.calendar(subjects, ~D[2027-01-04], ~D[2027-11-01], 60, false),
+            block <- day.blocks,
+            reduce: %{},
+            do: (acc -> Map.update(acc, block.subject_id, block.minutes, &(&1 + block.minutes)))
+      end
+
+      total = minutes.(subjects)
+      sum = total |> Map.values() |> Enum.sum()
+      for {id, weight} <- weights, do: assert_in_delta(total[id] / sum * 100, weight, 5)
+
+      # Mesmo com peso mínimo, a matéria aparece.
+      light = [%{hd(subjects) | id: :z, weight_percent: 0.1} | subjects]
+      assert minutes.(light)[:z] > 0
+    end
+
+    test "sem tempo para o mínimo, o plano corta o que rende menos em qualquer fase" do
+      subjects =
+        for {id, weight} <- [a: 50, b: 30, c: 12, d: 8],
+            do: %{
+              id: id,
+              name: "#{id}",
+              weight_percent: weight,
+              mastery: nil,
+              syllabus_topics: ["t1", "t2"],
+              weak_topics: []
+            }
+
+      ids = fn tight? ->
+        for day <-
+              Program.calendar(subjects, ~D[2026-12-31], ~D[2027-02-10], 30, tight?),
+            block <- day.blocks,
+            uniq: true,
+            do: block.subject_id
+      end
+
+      assert Enum.sort(ids.(true)) == [:a, :b]
+      assert Enum.sort(ids.(false)) == [:a, :b, :c, :d]
+    end
   end
 
   test "tempo de estudo soma, tem limite por envio e só aceita disciplina do plano" do

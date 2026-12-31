@@ -10,6 +10,8 @@ defmodule OneConc.Workers.ConfirmContent do
 
   @batch 5
   @pause_seconds 5
+  # É a atividade que mais gasta: sem isto, sobraria pouco para criar conteúdo.
+  @budget_share 0.25
 
   @impl true
   def timeout(_job), do: :timer.minutes(12)
@@ -20,6 +22,7 @@ defmodule OneConc.Workers.ConfirmContent do
     ids = args["ids"] || []
 
     with true <- AI.configured?() and batches_today() < limit,
+         true <- AI.Spend.within_budget?("confirmacao", @budget_share),
          [_ | _] = batch <- Confirmation.next_batch(@batch, ids) do
       case Confirmation.confirm(batch) do
         {:ok, count} ->
