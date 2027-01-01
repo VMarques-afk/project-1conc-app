@@ -4,6 +4,7 @@ defmodule OneConc.Agents.Live do
   que foi buscado fora. Só lê e não usa IA, por isso pode ser pedido a cada poucos segundos.
   """
   import Ecto.Query
+  alias OneConc.Agents.Classroom
   alias OneConc.AI
   alias OneConc.AI.Spend
   alias OneConc.Exams.Question
@@ -40,6 +41,7 @@ defmodule OneConc.Agents.Live do
       engines: engines(),
       running: running(),
       recent: recent(),
+      classroom: Classroom.snapshot(),
       database: database(),
       inside: inside(),
       outside: outside(),

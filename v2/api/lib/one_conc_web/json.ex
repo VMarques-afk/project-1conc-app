@@ -22,6 +22,7 @@ defmodule OneConcWeb.Json do
     duplicate_exam: {409, "Esta prova já foi enviada."},
     already_reviewed: {409, "Este item já foi revisado."},
     time_is_up: {409, "O tempo da prova acabou."},
+    invalid_classroom: {422, "A sala aceita de 0 a 10 alunos simulados."},
     invalid_answer: {422, "Resposta inválida para esta questão."},
     invalid_content: {422, "Preencha todos os campos obrigatórios antes de aprovar."},
     subject_required: {422, "Escolha a disciplina antes de aprovar esta questão."},

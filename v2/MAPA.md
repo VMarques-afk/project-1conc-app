@@ -21,6 +21,7 @@ Ao criar, mover ou remover um módulo, atualize a linha dele aqui.
 | Regras que o STF derrubou | `content/overruled.ex` |
 | Motor de confirmação (só observa) | `confirmation.ex`, `workers/confirm_content.ex` |
 | Cérebro, Gerente, alunos virtuais | `agents/brain.ex`, `agents/manager.ex`, `agents/virtual_student.ex` |
+| Sala de alunos simulados (demonstração, na memória, sem IA) | `agents/classroom.ex` |
 | Painel ao vivo | `agents/live.ex`; buscas externas registradas em `http.ex` |
 | Provas e provas antigas | `exams.ex`, `exams/` |
 | Rotas e respostas | `api/lib/one_conc_web/router.ex`, `controllers/`, `views.ex` |

@@ -36,7 +36,8 @@ defmodule OneConc.Agents.VirtualStudent do
 
   defp slug(%{id: "concurso-" <> slug}), do: slug
 
-  defp topics(contest) do
+  @doc "Os assuntos de um concurso, na ordem do plano de estudos dele."
+  def topics(contest) do
     today = Students.today()
     subjects = Enum.map(contest.subjects, &Map.merge(&1, %{mastery: nil, weak_topics: []}))
     until = Date.add(today, Program.default_days())

@@ -81,6 +81,7 @@ defmodule OneConcWeb.Router do
     post "/questions/:id/reject", AdminController, :reject_question
 
     get "/live", AgentController, :live
+    post "/classroom", AgentController, :classroom
     get "/agents", AgentController, :index
     post "/agents/:id/status", AgentController, :set_status
     get "/agents/:id/forecast", AgentController, :forecast

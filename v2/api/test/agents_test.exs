@@ -2,7 +2,7 @@ defmodule OneConc.AgentsTest do
   use OneConc.Case
   use Oban.Testing, repo: OneConc.Repo
   alias OneConc.Agents
-  alias OneConc.Agents.{Agent, Manager, Rules, VirtualStudent}
+  alias OneConc.Agents.{Agent, Classroom, Manager, Rules, VirtualStudent}
   alias OneConc.AI.Spend
   alias OneConc.Content.Review
   alias OneConc.School.Lesson
@@ -501,6 +501,59 @@ defmodule OneConc.AgentsTest do
     assert %{"running" => 1} = Enum.find(body["engines"], &(&1["id"] == "CreateLesson"))
     assert body["database"]["bytes"] > 0
     refute conn.resp_body =~ "secreto"
+  end
+
+  describe "sala de alunos simulados" do
+    setup do
+      on_exit(fn -> Classroom.open(0) end)
+      contest_fixture("sala")
+      :ok
+    end
+
+    test "só o administrador abre, e a sala aparece no painel sem criar alunos" do
+      profile = user_fixture()
+      path = "/api/admin/classroom"
+      assert profile |> conn_for() |> post(path, %{count: 2}) |> json_response(403)
+
+      for bad <- [11, -1, "3", nil],
+          do: assert(profile |> admin_conn() |> post(path, %{count: bad}) |> json_response(422))
+
+      users = Repo.aggregate("student_study_profiles", :count)
+      assert profile |> admin_conn() |> post(path, %{count: 10}) |> json_response(200)
+      for _ <- 1..30, do: send(Classroom, :tick)
+
+      body = profile |> admin_conn() |> get("/api/admin/live") |> json_response(200)
+      assert length(body["classroom"]["students"]) == 10
+      assert Enum.any?(body["classroom"]["students"], &(&1["topic"] in @topics))
+      refute Map.has_key?(hd(body["classroom"]["students"]), "steps")
+      assert Repo.aggregate("student_study_profiles", :count) == users
+      assert Repo.aggregate("exam_answers", :count) == 0
+
+      assert profile |> admin_conn() |> post(path, %{count: 0}) |> json_response(200)
+      assert Classroom.snapshot().students == []
+    end
+
+    test "estuda o que há no banco, com reforço quando erra" do
+      for _ <- 1..7, do: question(%{})
+      question(%{review_status: "rejeitada"})
+      [student] = Classroom.enroll(1)
+      topic = student.topics |> hd() |> elem(2)
+
+      # Sem capítulo, vai às questões: no máximo cinco, só do assunto.
+      student = Classroom.step(student, 0.0)
+      assert student.missing == 1 and student.topic == topic
+      student = if topic == hd(@topics), do: student, else: Classroom.step(student, 0.0)
+      assert length(student.steps) == 5
+
+      student = Classroom.step(student, 0.0)
+      assert %{right: 1, wrong: 0, questions: 1, last: :right} = student
+      assert %{right: 1, wrong: 1, questions: 2} = Classroom.step(student, 0.99)
+
+      reading = %{student | steps: [{:answer, :page, "p", [{:read, "reforço"}]}, :chapter_done]}
+      assert %{steps: [{:read, "reforço"}, :chapter_done]} = Classroom.step(reading, 0.99)
+      assert %{steps: [:chapter_done]} = ok = Classroom.step(reading, 0.0)
+      assert %{chapters: 1} = Classroom.step(ok, 0.0)
+    end
   end
 
   describe "tendências" do

@@ -10,6 +10,7 @@ defmodule OneConc.Application do
       OneConc.Repo,
       OneConc.Auth.Jwks,
       {Task.Supervisor, name: OneConc.TaskSupervisor},
+      OneConc.Agents.Classroom,
       {Oban, Application.fetch_env!(:one_conc, Oban)},
       OneConcWeb.Endpoint
     ]

@@ -195,6 +195,7 @@ export const api = {
 
   adminAgents: () => request<BrainOverview>('GET', '/admin/agents'),
   adminLive: () => request<LiveSnapshot>('GET', '/admin/live'),
+  openClassroom: (count: number) => request<unknown>('POST', '/admin/classroom', { count }),
   setAgentStatus: (id: string, action: 'pausar' | 'reativar') =>
     request<unknown>('POST', `/admin/agents/${id}/status`, { action }),
   agentForecast: (id: string) => request<AgentForecast>('GET', `/admin/agents/${id}/forecast`),

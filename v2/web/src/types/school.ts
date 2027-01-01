@@ -272,6 +272,30 @@ export interface BrainOverview {
 }
 
 /** Retrato do momento, para o painel ao vivo. */
+/** Alunos simulados: só existem na memória do servidor e não entram nas estatísticas. */
+export interface Classroom {
+  max: number;
+  /** Quando a sala se encerra sozinha. */
+  until: string | null;
+  students: Array<{
+    id: number;
+    name: string;
+    contest: string;
+    level: string;
+    subject: string | null;
+    topic: string | null;
+    doing: string;
+    last: 'right' | 'wrong' | null;
+    right: number;
+    wrong: number;
+    chapters: number;
+    questions: number;
+    cards: number;
+    /** Assuntos abertos que ainda não têm capítulo. */
+    missing: number;
+  }>;
+}
+
 export interface LiveSnapshot {
   now: string;
   engines: Array<{
@@ -287,6 +311,7 @@ export interface LiveSnapshot {
   }>;
   running: Array<{ id: number; engine: string; about: string | null; at: string }>;
   recent: Array<{ id: number; engine: string; about: string | null; ok: boolean; at: string }>;
+  classroom: Classroom;
   database: {
     bytes: number;
     tables: Array<{ id: string; label: string; bytes: number; rows: number }>;

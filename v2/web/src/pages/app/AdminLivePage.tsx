@@ -1,13 +1,15 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { ApiErrorNotice } from '../../components/mvp/ApiErrorNotice.tsx';
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
 import { useApi } from '../../hooks.ts';
-import { api } from '../../services/api.ts';
+import { api, errorMessage } from '../../services/api.ts';
 import type { LiveSnapshot } from '../../types/school.ts';
 
 const REFRESH_MS = 5_000;
+// Com a sala aberta há movimento a cada instante.
+const ROOM_REFRESH_MS = 2_500;
 const card = 'rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6';
 const title = 'text-lg font-bold text-[var(--ink-primary)]';
 const muted = 'text-sm text-[var(--ink-secondary)]';
@@ -55,13 +57,14 @@ export function AdminLivePage() {
 
 function Panel() {
   const { data, error, reload } = useApi(api.adminLive);
+  const refresh = data?.classroom.students.length ? ROOM_REFRESH_MS : REFRESH_MS;
 
   useEffect(() => {
     const timer = setInterval(() => {
       if (!document.hidden) void reload();
-    }, REFRESH_MS);
+    }, refresh);
     return () => clearInterval(timer);
-  }, [reload]);
+  }, [reload, refresh]);
 
   if (!data)
     return error ? (
@@ -88,7 +91,7 @@ function Panel() {
         <p className={`mt-1 max-w-2xl ${muted}`}>
           {error
             ? 'Sem contato com o servidor. Os números abaixo são os últimos recebidos.'
-            : `Atualiza a cada 5 segundos. Última leitura: ${new Date(data.now).toLocaleTimeString('pt-BR')}.`}
+            : `Atualiza sozinho a cada poucos segundos. Última leitura: ${new Date(data.now).toLocaleTimeString('pt-BR')}.`}
         </p>
       </header>
 
@@ -111,6 +114,8 @@ function Panel() {
         </Stat>
       </dl>
 
+      <Room data={data} reload={reload} />
+
       <Engines data={data} />
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -130,6 +135,93 @@ function Stat({ label, value, children }: { label: string; value: string; childr
       <dd className="mt-1 text-2xl font-bold text-[var(--ink-primary)] tabular-nums">{value}</dd>
       {children && <dd className="mt-1 text-xs text-[var(--ink-secondary)]">{children}</dd>}
     </div>
+  );
+}
+
+function Room({ data, reload }: { data: LiveSnapshot; reload: () => Promise<void> }) {
+  const { students, max, until } = data.classroom;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const open = students.length > 0;
+  const sum = (key: 'right' | 'wrong' | 'chapters' | 'questions' | 'cards' | 'missing') =>
+    number(students.reduce((total, s) => total + s[key], 0));
+
+  const toggle = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await api.openClassroom(open ? 0 : max);
+      await reload();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className={card}>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className={title}>Sala de alunos simulados</h2>
+          <p className={`mt-1 max-w-2xl ${muted}`}>
+            Estudam o que já está no banco, sem gastar IA. Os acertos são sorteados pelo nível de
+            cada um e não entram nas estatísticas.
+            {until &&
+              ` A sala fecha sozinha às ${new Date(until).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`}
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void toggle()}
+          className="min-h-11 rounded-full border border-[var(--border-subtle)] px-5 text-sm font-semibold text-[var(--ink-primary)] disabled:opacity-60"
+        >
+          {open ? 'Encerrar a sala' : `Colocar ${max} alunos`}
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-red-700">
+          {error}
+        </p>
+      )}
+      {open && (
+        <>
+          <p className="mt-4 text-sm text-[var(--ink-primary)] tabular-nums">
+            {sum('chapters')} capítulos terminados, {sum('questions')} questões e {sum('cards')}{' '}
+            cards feitos. {sum('right')} acertos e {sum('wrong')} erros. Assuntos abertos sem
+            capítulo: {sum('missing')}.
+          </p>
+          <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+            {students.map((s) => (
+              <li
+                key={s.id}
+                className="rounded-2xl border border-[var(--border-subtle)] p-4 text-sm"
+              >
+                <p className="flex flex-wrap justify-between gap-x-3">
+                  <strong className="text-[var(--ink-primary)]">{s.name}</strong>
+                  <span className="text-xs text-[var(--ink-secondary)]">{s.level}</span>
+                </p>
+                <p className="text-xs text-[var(--ink-secondary)]">{s.contest}</p>
+                <p className="mt-2 text-[var(--ink-primary)]">
+                  {s.doing}
+                  {s.last === 'right' && <span className="text-emerald-800"> e acertou</span>}
+                  {s.last === 'wrong' && <span className="text-red-700"> e errou</span>}
+                </p>
+                {s.topic && (
+                  <p className="text-xs break-words text-[var(--ink-secondary)]">
+                    {s.subject}: {s.topic}
+                  </p>
+                )}
+                <p className="mt-2 text-xs text-[var(--ink-secondary)] tabular-nums">
+                  Acertos: {s.right}. Erros: {s.wrong}.
+                </p>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
   );
 }
 
