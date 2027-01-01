@@ -1,0 +1,56 @@
+name: V2 - Publicar API na AWS
+
+# Só roda quando alguém clica em "Run workflow", na branch main.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency: v2-deploy
+
+env:
+  AWS_REGION: sa-east-1
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Gerar e enviar a imagem
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/one-conc
+        run: |
+          # As versões são imutáveis: republicar o mesmo commit reaproveita a imagem.
+          docker pull "$IMAGE:$GITHUB_SHA" || {
+            docker build -t "$IMAGE:$GITHUB_SHA" v2/api
+            docker push "$IMAGE:$GITHUB_SHA"
+          }
+      - name: Trocar as máquinas e voltar atrás se a versão nova falhar
+        run: |
+          previous=$(aws ssm get-parameter --name /one-conc/image-tag --query Parameter.Value --output text)
+          aws ssm put-parameter --name /one-conc/image-tag --value "$GITHUB_SHA" --overwrite
+          id=$(aws autoscaling start-instance-refresh --auto-scaling-group-name one-conc \
+            --preferences MinHealthyPercentage=100,MaxHealthyPercentage=200 \
+            --query InstanceRefreshId --output text)
+          for _ in $(seq 60); do
+            status=$(aws autoscaling describe-instance-refreshes --auto-scaling-group-name one-conc \
+              --instance-refresh-ids "$id" --query 'InstanceRefreshes[0].Status' --output text)
+            echo "$status"
+            case "$status" in
+              Successful) exit 0 ;;
+              Failed|Cancelled|RollbackFailed) break ;;
+            esac
+            sleep 20
+          done
+          aws ssm put-parameter --name /one-conc/image-tag --value "$previous" --overwrite
+          echo "::error::A versão nova não ficou saudável. A versão anterior foi mantida."
+          exit 1

@@ -1,0 +1,4 @@
+certificate_arn   = "arn:aws:acm:sa-east-1:000000000000:certificate/..."
+alert_email       = "voce@exemplo.com"
+github_repository = "dono/repositorio"
+instance_count    = 1

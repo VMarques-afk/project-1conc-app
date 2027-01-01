@@ -1,0 +1,46 @@
+name: V2 - Testes
+
+on:
+  push:
+    paths: ["v2/**", ".github/workflows/v2_ci.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    container: elixir:1.18-otp-27
+    defaults:
+      run:
+        working-directory: v2/api
+    env:
+      MIX_ENV: test
+      TEST_DATABASE_URL: ecto://postgres:postgres@db:5432/one_conc_test
+    services:
+      db:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar o banco como o Supabase
+        run: |
+          apt-get update && apt-get install -y postgresql-client
+          PGPASSWORD=postgres psql -v ON_ERROR_STOP=1 -h db -U postgres -d template1 -f priv/repo/supabase_stub.sql
+      - run: mix local.hex --force && mix local.rebar --force && mix deps.get --check-locked
+      - run: mix precommit
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: v2/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
