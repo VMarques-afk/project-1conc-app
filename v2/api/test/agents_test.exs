@@ -475,6 +475,34 @@ defmodule OneConc.AgentsTest do
     assert [%{"exams" => 0}] = body["students"]
   end
 
+  test "painel ao vivo: motores, banco e buscas externas, só para o administrador" do
+    profile = user_fixture()
+    assert profile |> conn_for() |> get("/api/admin/live") |> json_response(403)
+
+    Req.Test.stub(OneConc.HTTP, &Plug.Conn.send_resp(&1, 200, "lei"))
+    Req.get!(OneConc.HTTP.new(url: "https://www.planalto.gov.br/lei"))
+
+    # A IA tem registro próprio; aqui importa o motivo da recusa.
+    stub_ai(fn _prompt -> {:status, 429} end)
+    assert {:error, _} = OneConc.AI.text([%{text: "oi"}])
+
+    Oban.insert!(OneConc.Workers.CreateLesson.new(%{topic: "Crase", user_id: "secreto"}))
+    Repo.update_all(Oban.Job, set: [state: "executing", attempted_at: DateTime.utc_now()])
+
+    conn = profile |> admin_conn() |> get("/api/admin/live")
+    body = json_response(conn, 200)
+
+    assert [%{"host" => "www.planalto.gov.br", "calls" => 1, "bytes" => 3, "failures" => 0}] =
+             body["outside"]["sites"]
+
+    assert body["outside"]["ai"]["failures"] > 0
+    assert body["spending"]["lastRefusal"]["reason"] == "limite"
+    assert [%{"engine" => "Escritor de capítulos", "about" => "Crase"}] = body["running"]
+    assert %{"running" => 1} = Enum.find(body["engines"], &(&1["id"] == "CreateLesson"))
+    assert body["database"]["bytes"] > 0
+    refute conn.resp_body =~ "secreto"
+  end
+
   describe "tendências" do
     test "o que mais caiu na banca e no órgão pesa mais, sem zerar o resto" do
       contest_fixture("um")

@@ -424,6 +424,7 @@ export function AppLayout() {
                     </Link>
                     {student.isAdmin &&
                       [
+                        { to: '/admin/painel', label: 'Painel ao vivo' },
                         { to: '/admin/agentes', label: 'Cérebro e agentes' },
                         { to: '/admin/provas-antigas', label: 'Provas antigas' },
                         { to: '/admin', label: 'Revisão de conteúdo' },

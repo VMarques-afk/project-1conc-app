@@ -4,7 +4,7 @@ defmodule OneConc.Content.Knowledge do
   require Logger
   alias OneConc.{AI, Repo}
   alias OneConc.Catalog.Blueprints
-  alias OneConc.Content.Laws
+  alias OneConc.Content.{Laws, Overruled}
 
   # Medido com o acervo real: trechos certos ficam acima de 0,66; assuntos sem relação, abaixo de 0,61.
   @min_similarity 0.62
@@ -67,7 +67,11 @@ defmodule OneConc.Content.Knowledge do
     %{rows: rows} = Repo.query!(sql, [query, embedding, subject_name, limit, law_id, article])
 
     Enum.map(rows, fn [id, reference, excerpt] ->
-      %{id: Ecto.UUID.cast!(id), source_reference: reference, content_excerpt: excerpt}
+      %{
+        id: Ecto.UUID.cast!(id),
+        source_reference: reference,
+        content_excerpt: Overruled.annotate(excerpt)
+      }
     end)
   end
 

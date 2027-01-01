@@ -16,7 +16,7 @@ defmodule OneConc.AI.QuestionGenerator do
   alias OneConc.AI
   alias OneConc.Confirmation
   alias OneConc.Confirmation.Commentary
-  alias OneConc.Content.Knowledge
+  alias OneConc.Content.{Knowledge, Overruled}
   alias OneConc.Exams.Question
   alias OneConc.Repo
 
@@ -82,7 +82,7 @@ defmodule OneConc.AI.QuestionGenerator do
               inspect(invalid |> Enum.flat_map(& &1.errors) |> Enum.uniq())
           )
 
-      obedient = follow_rules(drafts, agent, subject.id)
+      obedient = drafts |> Enum.reject(&overruled?/1) |> follow_rules(agent, subject.id)
 
       with {:ok, approved} <- verify(obedient, model, meta) do
         if agent, do: Manager.record_run(agent.id, subject.id, length(raw), length(approved))
@@ -99,6 +99,15 @@ defmodule OneConc.AI.QuestionGenerator do
       error ->
         error
     end
+  end
+
+  defp overruled?(draft) do
+    question = Ecto.Changeset.apply_changes(draft)
+    options = Enum.map(question.options, & &1["text"])
+
+    [question.statement, question.official_commentary | options]
+    |> Enum.join("\n")
+    |> Overruled.violation() != nil
   end
 
   defp follow_rules(drafts, nil, _subject_id), do: drafts
@@ -205,7 +214,9 @@ defmodule OneConc.AI.QuestionGenerator do
              temperature: 0.0,
              schema:
                AI.list_schema(:answers, %{number: :integer, answer: :string, ambiguous: :boolean}),
-             timeout: 50_000,
+             # Com raciocínio alto, a resposta às vezes passa de um minuto. Só quem tem um aluno
+             # esperando desiste antes.
+             timeout: if(meta[:purpose] == "questoes", do: 120_000, else: 50_000),
              # Sem raciocínio alto, a conferência erra cerca de 1 em cada 9 questões.
              thinking: "high",
              purpose: meta[:purpose],
@@ -345,7 +356,7 @@ defmodule OneConc.AI.QuestionGenerator do
     """
     Resolva cada questão de concurso abaixo de forma independente e rigorosa.
     Marque "ambiguous": true se houver mais de uma resposta defensável, nenhuma correta,
-    ou se o enunciado citar norma que não existe ou não está vigente.
+    ou se o enunciado citar norma que não existe, não está vigente ou que o STF já derrubou.
     Responda só com este JSON: {"answers":[{"number":1,"answer":"B","ambiguous":false}]}
 
     #{items}

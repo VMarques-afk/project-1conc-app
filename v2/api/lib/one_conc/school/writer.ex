@@ -1,14 +1,15 @@
 defmodule OneConc.School.Writer do
   @moduledoc """
   Escreve um capítulo a partir do plano de ensino do tópico e do acervo, e só o grava se um segundo modelo, sem ver o gabarito,
-  concordar com as explicações e resolver as tarefas com a mesma resposta.
+  concordar com as explicações e resolver as tarefas com a mesma resposta. No fim, um modelo mais
+  forte compara o gabarito com o que a página ensina (`Review`).
   """
   import Ecto.Query
   require Logger
   alias OneConc.AI
   alias OneConc.Content.Knowledge
   alias OneConc.Repo
-  alias OneConc.School.{Accents, Lesson, Professor, Syllabus}
+  alias OneConc.School.{Accents, Lesson, Professor, Review, Syllabus}
 
   @formats %{
     "rapida" => %{
@@ -144,7 +145,8 @@ defmodule OneConc.School.Writer do
          {:ok, title, content} <- parse(raw, part),
          :ok <- check_length(content, part.format),
          :ok <- check_spelling(title, content),
-         {:ok, content} <- verify(content, model, purpose) do
+         {:ok, content} <- verify(content, model, purpose),
+         {:ok, content} <- Review.check(title, content, model, purpose) do
       used =
         for index <- List.wrap(raw["sources"]),
             is_integer(index) and index > 0,
@@ -177,6 +179,7 @@ defmodule OneConc.School.Writer do
       title: first.title,
       content: %{
         "version" => Lesson.version(),
+        "reviewed" => first.content["reviewed"],
         "goal" => job.plan[to_string(job.level)]["goal"],
         "blocks" => Enum.flat_map(contents, & &1["blocks"]),
         "challenge" => challenge,
@@ -324,7 +327,8 @@ defmodule OneConc.School.Writer do
   defp clean(_missing), do: ""
 
   defp check_spelling(title, content) do
-    if Lesson.unaccented?(Enum.join([title, Jason.encode!(content)], " ")) do
+    if Lesson.unaccented_part?(content) or
+         Lesson.unaccented?(Enum.join([title, Jason.encode!(content)], " ")) do
       Logger.info("Aula descartada: texto sem acentos")
       {:error, :lesson_rejected}
     else
@@ -335,7 +339,7 @@ defmodule OneConc.School.Writer do
   # --- Conferência --------------------------------------------------------------------------
 
   defp verify(content, writer, purpose) do
-    tasks = page_tasks(content) ++ Lesson.challenge_tasks(%Lesson{content: content})
+    tasks = tasks(content)
 
     schema =
       AI.schema(%{
@@ -386,6 +390,10 @@ defmodule OneConc.School.Writer do
     end
   end
 
+  @doc "Todas as perguntas do capítulo, com o nome usado nas conferências."
+  def tasks(content),
+    do: page_tasks(content) ++ Lesson.challenge_tasks(%Lesson{content: content})
+
   # Todas as perguntas escritas, inclusive de página cuja primeira pergunta veio malformada.
   defp page_tasks(content) do
     for {block, n} <- Enum.with_index(content["blocks"], 1),
@@ -396,7 +404,8 @@ defmodule OneConc.School.Writer do
 
   defp reinforcement_tasks(block), do: Enum.map(block["reinforcements"], & &1["task"])
 
-  defp keep(content, good) do
+  @doc "Retira as perguntas reprovadas; recusa o capítulo que ficaria sem prática suficiente."
+  def keep(content, good) do
     blocks =
       for {block, n} <- Enum.with_index(content["blocks"], 1) do
         extra =
@@ -636,25 +645,29 @@ defmodule OneConc.School.Writer do
       "difíceis, no nível real da prova (casos que exigem combinar regras e exceções; nenhuma " <>
         "cobra só definição)"
 
+  @doc "As páginas como o aluno as lê, para as conferências."
+  def pages_text(content) do
+    content["blocks"]
+    |> Enum.with_index(1)
+    |> Enum.map_join("\n\n", fn {b, n} ->
+      """
+      BLOCO #{n}: #{b["title"]}
+      #{b["opening"]}
+      #{b["explanation"]}
+      #{figure_text(b["figure"])}
+      Exemplo: #{b["example"]}
+      Para ir mais fundo: #{b["detail"]}
+      #{solved_text(b["solved"])}
+      Pegadinha: #{b["pitfall"]}
+      #{Enum.map_join(b["terms"], "\n", &"#{&1["term"]}: #{&1["meaning"]}")}
+      Guarde: #{b["remember"]}
+      #{Enum.map_join(b["reinforcements"], "\n", &"Reforço: #{&1["explanation"]} #{&1["example"]}")}
+      """
+    end)
+  end
+
   defp verification_prompt(content, tasks) do
-    blocks =
-      content["blocks"]
-      |> Enum.with_index(1)
-      |> Enum.map_join("\n\n", fn {b, n} ->
-        """
-        BLOCO #{n}: #{b["title"]}
-        #{b["opening"]}
-        #{b["explanation"]}
-        #{figure_text(b["figure"])}
-        Exemplo: #{b["example"]}
-        Para ir mais fundo: #{b["detail"]}
-        #{solved_text(b["solved"])}
-        Pegadinha: #{b["pitfall"]}
-        #{Enum.map_join(b["terms"], "\n", &"#{&1["term"]}: #{&1["meaning"]}")}
-        Guarde: #{b["remember"]}
-        #{Enum.map_join(b["reinforcements"], "\n", &"Reforço: #{&1["explanation"]} #{&1["example"]}")}
-        """
-      end)
+    blocks = pages_text(content)
 
     items =
       Enum.map_join(tasks, "\n\n", fn {id, task} ->

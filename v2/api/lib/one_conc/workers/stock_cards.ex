@@ -15,14 +15,14 @@ defmodule OneConc.Workers.StockCards do
   alias OneConc.Agents.VirtualStudent
   alias OneConc.AI
   alias OneConc.Catalog.Blueprints
-  alias OneConc.Content.Knowledge
+  alias OneConc.Content.{Knowledge, Overruled}
   alias OneConc.{Repo, Students, Study}
   alias OneConc.Study.Cards
 
   @batch 8
 
   @impl true
-  def timeout(_job), do: :timer.minutes(3)
+  def timeout(_job), do: :timer.minutes(14)
 
   @impl true
   def perform(_job) do
@@ -74,7 +74,12 @@ defmodule OneConc.Workers.StockCards do
              timeout: 50_000,
              models: Application.fetch_env!(:one_conc, :ai_question_models)
            ),
-         drafts = raw |> Enum.filter(&is_map/1) |> Enum.take(@batch),
+         drafts =
+           raw
+           |> Enum.filter(
+             &(is_map(&1) and Overruled.violation("#{&1["front"]} #{&1["back"]}") == nil)
+           )
+           |> Enum.take(@batch),
          {:ok, checked} <- verify(drafts, writer) do
       saved = Enum.count(checked, &save(&1, subject, topic, sources))
       Logger.info("Cards criados: #{saved} de #{subject.name} (#{topic})")
@@ -125,7 +130,8 @@ defmodule OneConc.Workers.StockCards do
     prompt = """
     Confira cada card de estudo para concurso público no Brasil, com rigor.
     "correct" só é true se a resposta estiver certa, completa para a pergunta e vigente, sem
-    lei, artigo, prazo ou decisão inventados. Na dúvida, use false.
+    lei, artigo, prazo ou decisão inventados e sem regra que o STF já derrubou. Card com texto
+    sem acentos também é false. Na dúvida, use false.
     Responda só com este JSON: {"cards":[{"number":1,"correct":true}]}
 
     #{items}
@@ -136,7 +142,7 @@ defmodule OneConc.Workers.StockCards do
            purpose: "cards",
            schema: AI.list_schema(:cards, %{number: :integer, correct: :boolean}),
            thinking: "high",
-           timeout: 50_000,
+           timeout: 120_000,
            patience: 2,
            models: AI.verifiers(writer)
          ) do

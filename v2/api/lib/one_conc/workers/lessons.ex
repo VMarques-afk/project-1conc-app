@@ -41,7 +41,7 @@ end
 
 defmodule OneConc.Workers.StockLessons do
   @moduledoc """
-  Adianta aulas, uma por vez, dentro da verba: primeiro as próximas da trilha de cada aluno real,
+  Adianta aulas, `batch` por vez, dentro da verba: primeiro as próximas da trilha de cada aluno real,
   depois as que os alunos virtuais encontrariam nos planos de todos os concursos.
   """
   use Oban.Worker, queue: :maintenance, max_attempts: 1
@@ -56,15 +56,41 @@ defmodule OneConc.Workers.StockLessons do
 
   @impl true
   def perform(_job) do
-    %{daily: daily} = Application.fetch_env!(:one_conc, :lesson_stock)
+    %{daily: daily, batch: batch} = Application.fetch_env!(:one_conc, :lesson_stock)
 
-    with true <- AI.configured?() and AI.Spend.background_room?() and today() < daily,
-         %{} = args <- next_missing() || VirtualStudent.next_chapter() do
-      args |> Map.put(:stock, true) |> CreateLesson.new() |> Oban.insert!()
-      :ok
-    else
-      _nothing_to_do -> {:cancel, "nenhuma aula a adiantar"}
+    # Nunca mais de `batch` ao mesmo tempo: a fila `lessons` tem uma vaga a mais, que fica livre
+    # para o aluno que está esperando.
+    created =
+      if AI.configured?() and AI.Spend.background_room?(),
+        do: create(min(batch - unfinished(), daily - today())),
+        else: 0
+
+    if created > 0, do: :ok, else: {:cancel, "nenhuma aula a adiantar"}
+  end
+
+  # Cada aula agendada deixa de ser a próxima, e a busca seguinte encontra outra.
+  defp create(room) when room > 0 do
+    case next_missing() || VirtualStudent.next_chapter() do
+      nil ->
+        0
+
+      args ->
+        args |> Map.put(:stock, true) |> CreateLesson.new() |> Oban.insert!()
+        1 + create(room - 1)
     end
+  end
+
+  defp create(_no_room), do: 0
+
+  defp unfinished do
+    worker = inspect(CreateLesson)
+
+    Repo.aggregate(
+      from(j in Oban.Job,
+        where: j.worker == ^worker and j.state in ["available", "scheduled", "executing"]
+      ),
+      :count
+    )
   end
 
   defp next_missing do

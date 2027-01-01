@@ -26,7 +26,7 @@ defmodule OneConc.Workers.StockQuestions do
   @general_share 0.25
 
   @impl true
-  def timeout(_job), do: :timer.minutes(5)
+  def timeout(_job), do: :timer.minutes(14)
 
   @impl true
   def perform(_job) do

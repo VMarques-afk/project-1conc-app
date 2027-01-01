@@ -11,7 +11,7 @@ defmodule OneConc.School.Accents do
   @batch 50
 
   def restore(raw, purpose) do
-    if raw |> Jason.encode!() |> Lesson.unaccented?() do
+    if Lesson.unaccented_part?(raw) or raw |> Jason.encode!() |> Lesson.unaccented?() do
       fixed =
         raw
         |> texts()

@@ -453,6 +453,15 @@ defmodule OneConc.StudyTest do
     assert [%{front: "Pergunta 1 do card", origin: "ia"}] = Repo.all(Cards.Card)
     assert_enqueued(worker: StockCards)
 
+    # Card fora de uso não conta nem aparece, mas continua guardado.
+    [card] = Repo.all(Cards.Card)
+    subject = [card.subject_id]
+    user = Ecto.UUID.generate()
+    assert [_] = Cards.deck(user, subject)
+    card |> Ecto.Changeset.change(is_active: false) |> Repo.update!()
+    assert Cards.deck(user, subject) == []
+    assert Cards.stock(subject) == %{}
+
     stub_ai(fn _ -> {:status, 429} end)
     assert {:cancel, _reason} = perform_job(StockCards, %{})
   end

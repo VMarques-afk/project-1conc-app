@@ -80,8 +80,10 @@ if config_env() != :test do
         "gemini-embedding-001" => {0.15, 0.0}
       },
       agents: %{daily_requests: 3000, background_requests: 6000},
-      lesson_stock: %{daily: 280},
+      lesson_stock: %{daily: 280, batch: 4},
       question_stock: %{target: 20, daily_batches: 1200}
+
+    config :one_conc, Oban, queues: [lessons: 5, stock: 3]
   end
 
   config :one_conc,

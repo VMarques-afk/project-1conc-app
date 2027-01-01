@@ -1,11 +1,13 @@
 defmodule OneConcWeb.AgentController do
   @moduledoc "Painel do Cérebro e do Gerente, só para administradores."
   use OneConcWeb.Controller
-  alias OneConc.Agents.{Agent, Brain, Manager}
+  alias OneConc.Agents.{Agent, Brain, Live, Manager}
   alias OneConc.Exams.{Contests, Trends}
   alias OneConc.Repo
 
   def index(conn, _params), do: Json.ok(conn, Brain.overview())
+
+  def live(conn, _params), do: Json.ok(conn, Live.snapshot())
 
   def set_status(conn, %{"id" => id} = params) do
     with {:ok, agent} <- Manager.set_status(id, params["action"]),

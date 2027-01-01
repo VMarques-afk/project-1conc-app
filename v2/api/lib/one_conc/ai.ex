@@ -154,7 +154,8 @@ defmodule OneConc.AI do
   defp handle_response({:ok, %{status: 200, body: body}}, _model) when is_map(body),
     do: {:ok, body}
 
-  defp handle_response({:ok, %{status: status}}, model) do
+  defp handle_response({:ok, %{status: status, body: body}}, model) do
+    remember_refusal(status, body)
     Logger.warning("Gemini respondeu #{status} em #{model}")
     if status in [400, 401, 403], do: {:error, :ai_rejected}, else: {:error, :ai_unavailable}
   end
@@ -162,6 +163,24 @@ defmodule OneConc.AI do
   defp handle_response({:error, error}, model) do
     Logger.warning("Falha de rede no Gemini (#{model}): #{Exception.message(error)}")
     {:error, :ai_unavailable}
+  end
+
+  @doc "Última recusa do Google desde que a API ligou: `%{at: hora, reason: motivo}` ou `nil`."
+  def last_refusal, do: Application.get_env(:one_conc, :ai_last_refusal)
+
+  # O teto mensal do projeto no Google chega como um 429 comum, mas não passa com o tempo.
+  defp remember_refusal(status, body) do
+    message = if is_map(body), do: to_string(get_in(body, ["error", "message"])), else: ""
+
+    reason =
+      cond do
+        message =~ "spending cap" -> "teto_mensal"
+        status == 429 -> "limite"
+        status in [400, 401, 403] -> "recusado"
+        true -> "instavel"
+      end
+
+    Application.put_env(:one_conc, :ai_last_refusal, %{at: DateTime.utc_now(), reason: reason})
   end
 
   defp extract_text(%{"candidates" => [%{"content" => %{"parts" => parts}} | _]}) do

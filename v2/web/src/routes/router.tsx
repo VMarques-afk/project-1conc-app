@@ -19,6 +19,7 @@ import { TrailPage } from '../pages/app/TrailPage.tsx';
 import { LessonPage } from '../pages/app/LessonPage.tsx';
 import { PlacementPage } from '../pages/app/PlacementPage.tsx';
 import { AdminAgentsPage } from '../pages/app/AdminAgentsPage.tsx';
+import { AdminLivePage } from '../pages/app/AdminLivePage.tsx';
 import { AdminPastExamsPage } from '../pages/app/AdminPastExamsPage.tsx';
 import { ExamsListPage } from '../pages/app/ExamsListPage.tsx';
 import { EditaisPage } from '../pages/app/EditaisPage.tsx';
@@ -118,6 +119,10 @@ export const appRouter = createBrowserRouter([
           {
             path: '/estudos/nivelamento',
             element: <PlacementPage />,
+          },
+          {
+            path: '/admin/painel',
+            element: <AdminLivePage />,
           },
           {
             path: '/admin/agentes',

@@ -141,6 +141,7 @@ defmodule OneConc.Agents.VirtualStudent do
         ),
       cards:
         from(c in "study_cards",
+          where: c.is_active,
           group_by: [c.subject_id, c.topic],
           select: {{c.subject_id, c.topic}, count()}
         )

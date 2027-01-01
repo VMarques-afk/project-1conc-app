@@ -2,7 +2,8 @@ defmodule OneConc.SchoolTest do
   use OneConc.Case
   use Oban.Testing, repo: OneConc.Repo
   alias OneConc.{School, Students}
-  alias OneConc.School.{Lesson, Pace, Placement, Professor, Progress, Syllabus}
+  alias OneConc.Content.Overruled
+  alias OneConc.School.{Lesson, Pace, Placement, Professor, Progress, Review, Syllabus}
   alias OneConc.Study.Plan
   alias OneConc.Workers.{CreateLesson, StockLessons}
 
@@ -108,9 +109,19 @@ defmodule OneConc.SchoolTest do
     %{tasks: tasks, wrongBlocks: wrong_blocks}
   end
 
+  # O revisor final vê o gabarito e aprova tudo, menos as perguntas em `wrong`.
+  defp review(prompt, wrong \\ [], attrs \\ %{}) do
+    tasks =
+      for [_, id] <- Regex.scan(~r/^PERGUNTA (\w+) \(/m, prompt),
+          do: %{id: id, ok: id not in wrong, reason: ""}
+
+    Map.merge(%{tasks: tasks, errors: [], writing: []}, attrs)
+  end
+
   defp write_lessons(wrong_blocks \\ []) do
     stub_ai(fn prompt ->
       cond do
+        prompt =~ "revisor final de um livro" -> review(prompt)
         prompt =~ "PLANO DE ENSINO" -> raw_plan()
         prompt =~ "Confira com rigor esta aula" -> solve(prompt, wrong_blocks)
         true -> raw_lesson()
@@ -337,6 +348,9 @@ defmodule OneConc.SchoolTest do
 
     stub_ai(fn prompt ->
       cond do
+        prompt =~ "revisor final de um livro" ->
+          review(prompt)
+
         prompt =~ "PLANO DE ENSINO" ->
           raw_plan()
 
@@ -398,6 +412,7 @@ defmodule OneConc.SchoolTest do
 
     stub_ai(fn prompt ->
       cond do
+        prompt =~ "revisor final de um livro" -> review(prompt)
         prompt =~ "PLANO DE ENSINO" -> raw_plan()
         prompt =~ "Confira com rigor esta aula" -> solve(prompt, [])
         true -> %{raw | blocks: Enum.map(raw.blocks, same)}
@@ -406,6 +421,138 @@ defmodule OneConc.SchoolTest do
 
     args = %{subject_id: @subject, topic: @topic, depth: "completa"}
     assert {:cancel, _} = perform_job(CreateLesson, args)
+  end
+
+  test "a revisão final tira a pergunta errada e corrige a escrita" do
+    raw = raw_lesson()
+    typo = fn b -> %{b | remember: "Sem condutta há licenças de crime."} end
+
+    stub_ai(fn prompt ->
+      cond do
+        prompt =~ "revisor final de um livro" ->
+          assert prompt =~ "GABARITO: correta"
+
+          review(prompt, ["d1"], %{
+            writing: [%{wrong: "condutta há licenças", right: "conduta há hipótese"}]
+          })
+
+        prompt =~ "PLANO DE ENSINO" ->
+          raw_plan()
+
+        prompt =~ "Confira com rigor esta aula" ->
+          solve(prompt, [])
+
+        true ->
+          %{raw | blocks: Enum.map(raw.blocks, typo)}
+      end
+    end)
+
+    args = %{subject_id: @subject, topic: @topic, depth: "rapida", level: 1}
+    assert :ok = perform_job(CreateLesson, args)
+
+    [lesson] = Repo.all(Lesson)
+    assert length(lesson.content["challenge"]) == length(raw.challenge) - 1
+    assert Enum.all?(lesson.content["blocks"], &(&1["remember"] =~ "Sem conduta há hipótese"))
+    assert Review.pending() == []
+  end
+
+  test "capítulo no ar é revisado: o corrigido vira versão nova e o reprovado sai do ar" do
+    write_lessons()
+    args = %{subject_id: @subject, topic: @topic, depth: "detalhada", level: 1}
+    assert :ok = perform_job(CreateLesson, args)
+    [lesson] = Repo.all(Lesson)
+
+    old = Map.delete(lesson.content, "reviewed")
+    lesson |> Ecto.Changeset.change(content: old) |> Repo.update!()
+    assert [lesson] = Review.pending()
+
+    profile = user_fixture()
+    profile |> open(1) |> json_response(200)
+
+    # Sem resposta da IA, nada muda.
+    stub_ai(fn _prompt -> {:status, 503} end)
+    assert {:error, _} = Review.recheck(lesson)
+    assert [_] = Review.pending()
+
+    stub_ai(&review/1)
+    assert :intact = Review.recheck(lesson)
+    assert Review.pending() == []
+    [active] = Repo.all(from l in Lesson, where: l.is_active)
+    refute active.id == lesson.id
+    # As respostas do aluno acompanham a versão nova.
+    assert Repo.one(Progress).lesson_id == active.id
+
+    # Sem correção aplicável, sai do ar. Com uma, outro modelo relê o capítulo corrigido.
+    {:ok, calls} = Agent.start_link(fn -> 0 end)
+
+    error = %{
+      page: 1,
+      excerpt: "Para ir mais fundo: A origem da regra",
+      fixed: "A origem da norma",
+      reason: "é norma"
+    }
+
+    fixing = fn prompt ->
+      if Agent.get_and_update(calls, &{&1, &1 + 1}) == 0 do
+        review(prompt, [], %{errors: [error]})
+      else
+        assert prompt =~ "A origem da norma"
+        review(prompt)
+      end
+    end
+
+    failing =
+      &review(&1, [], %{
+        errors: [%{page: 1, excerpt: "típico", fixed: "", reason: "não é assim"}]
+      })
+
+    stub_ai(fixing)
+    assert :fixed = Review.recheck(active)
+    assert Agent.get(calls, & &1) == 2
+    [active] = Repo.all(from l in Lesson, where: l.is_active)
+    assert hd(active.content["blocks"])["detail"] == "A origem da norma."
+
+    stub_ai(failing)
+    assert {:retired, [problem]} = Review.recheck(active)
+    assert problem =~ "não é assim"
+    refute Repo.exists?(from l in Lesson, where: l.is_active)
+  end
+
+  test "regra derrubada pelo STF não entra em capítulo, e a fonte avisa quem escreve" do
+    law =
+      "Parágrafo único. O concurso de preferência se verifica na ordem: I - União; III - Municípios."
+
+    assert Overruled.annotate(law) =~ "ADPF 357"
+
+    assert Overruled.annotate("A União pode instituir impostos.") ==
+             "A União pode instituir impostos."
+
+    assert Overruled.violation("O STF, na ADPF 357, derrubou a ordem de preferência da União.") ==
+             nil
+
+    raw = raw_lesson()
+
+    stub_ai(fn prompt ->
+      cond do
+        prompt =~ "revisor final de um livro" -> flunk("nem precisa perguntar")
+        prompt =~ "PLANO DE ENSINO" -> raw_plan()
+        prompt =~ "Confira com rigor esta aula" -> solve(prompt, [])
+        true -> %{raw | blocks: Enum.map(raw.blocks, &%{&1 | detail: law})}
+      end
+    end)
+
+    args = %{subject_id: @subject, topic: @topic, depth: "rapida", level: 1}
+    assert {:cancel, _} = perform_job(CreateLesson, args)
+  end
+
+  test "uma frase sem acentos no meio do texto certo é percebida" do
+    assert Lesson.unaccented_part?(%{
+             "blocks" => [%{"detail" => "Regras gerais de licitacoes e seguranca."}]
+           })
+
+    refute Lesson.unaccented_part?(%{
+             "detail" => "A licitação dá segurança. SELECT * FROM transacoes"
+           })
   end
 
   test "capítulo pronto serve a todos os ritmos, sem escrever outra versão" do
@@ -512,8 +659,18 @@ defmodule OneConc.SchoolTest do
     assert [%{args: %{"topic" => ^first, "depth" => "rapida", "stock" => true}}] =
              all_enqueued(worker: CreateLesson)
 
+    # Enquanto ela não termina, nenhuma outra ocupa a vaga dos alunos.
+    assert {:cancel, _} = perform_job(StockLessons, %{})
+    Repo.update_all(Oban.Job, set: [state: "cancelled", cancelled_at: DateTime.utc_now()])
+
+    # Com a chave paga, várias de uma vez, todas diferentes.
+    old = Application.fetch_env!(:one_conc, :lesson_stock)
+    on_exit(fn -> Application.put_env(:one_conc, :lesson_stock, old) end)
+    Application.put_env(:one_conc, :lesson_stock, %{daily: 3, batch: 4})
     assert :ok = perform_job(StockLessons, %{})
-    assert length(all_enqueued(worker: CreateLesson)) == 2
+    topics = for job <- all_enqueued(worker: CreateLesson), do: job.args["topic"]
+    # O limite do dia também vale.
+    assert length(topics) == 2 and length(Enum.uniq([first | topics])) == 3
   end
 
   test "tarefa malformada é recusada" do

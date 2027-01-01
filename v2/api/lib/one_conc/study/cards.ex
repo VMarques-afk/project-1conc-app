@@ -18,6 +18,8 @@ defmodule OneConc.Study.Cards do
       field :source_references, {:array, :string}, default: []
       field :chunk_ids, {:array, :binary_id}, default: []
       field :content_hash, :string
+      # Card com erro sai de uso, mas fica guardado.
+      field :is_active, :boolean, default: true
       timestamps(updated_at: false)
     end
 
@@ -226,6 +228,7 @@ defmodule OneConc.Study.Cards do
 
   defp current do
     from c in Card,
+      where: c.is_active,
       where:
         fragment(
           "not exists (select 1 from knowledge_chunks k where k.id = any(?) and not k.is_active)",

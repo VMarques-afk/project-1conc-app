@@ -9,8 +9,8 @@ config :one_conc,
   # Pedidos por dia: `daily_requests` é a verba que o Gerente divide entre os agentes;
   # `background_requests` é o teto de tudo o que roda sem um aluno esperando.
   agents: %{daily_requests: 240, background_requests: 400},
-  # Aulas adiantadas por dia, para o aluno não esperar (cada uma usa 2 pedidos).
-  lesson_stock: %{daily: 30},
+  # Aulas adiantadas por dia e a cada rodada, para o aluno não esperar (cada uma usa 2 pedidos).
+  lesson_stock: %{daily: 30, batch: 1},
   # Material que cada assunto dos planos de estudo precisa ter, além dos três níveis do capítulo.
   stock_goals: %{questions: 30, cards: 24},
   # Dólares por milhão de tokens, {entrada, saída}. Vazio no plano gratuito; com a chave paga,
@@ -24,6 +24,8 @@ config :one_conc,
   # A conferência começa por outro modelo, para não repetir o viés de quem elaborou.
   # Com raciocínio alto, os dois acertaram as 26 questões reais importadas (medido em 12/2026).
   ai_verifier_models: ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"],
+  # Última leitura dos capítulos: os modelos mais fortes, nunca o que escreveu.
+  ai_reviewer_models: ["gemini-3.6-flash", "gemini-3.8-flash"],
   # Questões por disciplina e formato, e lotes por dia (cada lote usa 2 pedidos e 1 vetor).
   question_stock: %{target: 20, daily_batches: 120},
   # Motor de confirmação: lotes de 5 questões por dia, com até 2 pedidos cada.

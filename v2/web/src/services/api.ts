@@ -23,6 +23,7 @@ import type {
 import type {
   AgentForecast,
   BrainOverview,
+  LiveSnapshot,
   Book,
   Lesson,
   LessonResult,
@@ -193,6 +194,7 @@ export const api = {
   ) => request<EssayEvaluationReport>('POST', `/essays/${id}/evaluate`, body, AI_TIMEOUT),
 
   adminAgents: () => request<BrainOverview>('GET', '/admin/agents'),
+  adminLive: () => request<LiveSnapshot>('GET', '/admin/live'),
   setAgentStatus: (id: string, action: 'pausar' | 'reativar') =>
     request<unknown>('POST', `/admin/agents/${id}/status`, { action }),
   agentForecast: (id: string) => request<AgentForecast>('GET', `/admin/agents/${id}/forecast`),

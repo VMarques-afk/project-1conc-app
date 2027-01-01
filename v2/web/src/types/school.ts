@@ -271,6 +271,54 @@ export interface BrainOverview {
   confirmation: ConfirmationOverview;
 }
 
+/** Retrato do momento, para o painel ao vivo. */
+export interface LiveSnapshot {
+  now: string;
+  engines: Array<{
+    id: string;
+    name: string;
+    role: string;
+    done: number;
+    /** Rodadas sem trabalho: nada a fazer, verba esgotada ou conteúdo recusado. */
+    idle: number;
+    failed: number;
+    running: number;
+    lastAt: string | null;
+  }>;
+  running: Array<{ id: number; engine: string; about: string | null; at: string }>;
+  recent: Array<{ id: number; engine: string; about: string | null; ok: boolean; at: string }>;
+  database: {
+    bytes: number;
+    tables: Array<{ id: string; label: string; bytes: number; rows: number }>;
+  };
+  inside: {
+    excerpts: number;
+    laws: number;
+    searchable: number;
+    used: number;
+    searchesToday: number;
+    questions: number;
+    questionsWithSource: number;
+  };
+  outside: {
+    ai: { calls: number; failures: number };
+    sites: Array<{
+      host: string;
+      calls: number;
+      failures: number;
+      bytes: number;
+      lastAt: string;
+    }>;
+  };
+  spending: {
+    budgetUsd: number | null;
+    todayUsd: number | null;
+    lastCallAt: string | null;
+    refusedLastHour: { calls: number; refused: number };
+    lastRefusal: { at: string; reason: string } | null;
+  };
+}
+
 /** O que o motor de confirmação liberaria e bloquearia. Por enquanto, ele só observa. */
 export interface ConfirmationOverview {
   subjects: Array<{

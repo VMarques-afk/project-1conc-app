@@ -89,9 +89,20 @@ defmodule OneConc.School.Lesson do
   defp person?(_item), do: false
 
   # Os modelos às vezes escrevem um texto inteiro sem acentos ("nao", "investigacao").
-  @unaccented ~r/(?<!\p{L})(nao|sao|tambem|voce|\p{L}+(cao|coes))(?!\p{L})/iu
+  @unaccented ~r/(?<!\p{L})(nao|sao|tambem|voce|seguranca|licencas?|juridic[ao]s?|publicas|\p{L}+(cao|coes))(?!\p{L})/iu
 
   def unaccented?(text), do: length(Regex.scan(@unaccented, text)) > 2
+
+  @doc "Há uma frase sem acentos no meio de um texto correto? Duas palavras na mesma frase bastam."
+  def unaccented_part?(map) when is_map(map),
+    do: Enum.any?(map, fn {_key, value} -> unaccented_part?(value) end)
+
+  def unaccented_part?(list) when is_list(list), do: Enum.any?(list, &unaccented_part?/1)
+
+  def unaccented_part?(text) when is_binary(text),
+    do: length(Regex.scan(@unaccented, text)) > 1
+
+  def unaccented_part?(_other), do: false
 
   @doc "Compara a resposta (números das opções, a partir de 1) com o gabarito."
   def correct?(task, answer), do: answer == task["answer"]

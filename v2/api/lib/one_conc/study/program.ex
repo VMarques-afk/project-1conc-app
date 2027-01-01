@@ -218,7 +218,7 @@ defmodule OneConc.Study.Program do
         ),
       cards:
         from(c in "study_cards",
-          where: c.subject_id in ^ids,
+          where: c.is_active and c.subject_id in ^ids,
           group_by: [c.subject_id, c.topic],
           select: {{c.subject_id, c.topic}, count()}
         )
