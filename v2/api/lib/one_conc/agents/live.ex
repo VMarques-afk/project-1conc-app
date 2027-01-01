@@ -17,7 +17,7 @@ defmodule OneConc.Agents.Live do
     {"CreateLesson", "Escritor de capítulos", "Escreve, confere e revisa"},
     {"ConfirmContent", "Motor de confirmação", "Compara questões com a fonte"},
     {"EmbedLibrary", "Leitor do acervo", "Prepara os textos para a busca"},
-    {"SyncLaws", "Atualizador de leis", "Busca o texto oficial no Planalto"},
+    {"SyncLaws", "Atualizador de leis", "Busca leis no Planalto e teses no STJ"},
     {"LawPulse", "Vigia de leis novas", "Consulta o Senado"},
     {"FetchNews", "Jornal", "Busca notícias oficiais"},
     {"WeeklyScout", "Buscador semanal", "Procura editais e materiais"},
@@ -141,13 +141,14 @@ defmodule OneConc.Agents.Live do
 
   # Quanto do que já está guardado é aproveitado.
   defp inside do
-    %{rows: [[active, laws, searchable, used]]} =
+    %{rows: [[active, laws, precedents, searchable, used]]} =
       Repo.query!("""
       with used as (
         select unnest(chunk_ids) id from lessons where is_active
         union select unnest(chunk_ids) from study_cards where is_active
       )
-      select count(*), count(distinct k.law_id), count(k.embedding),
+      select count(*), count(distinct k.law_id) filter (where k.law_id <> 'stj-temas'),
+        count(*) filter (where k.law_id = 'stj-temas'), count(k.embedding),
         count(*) filter (where k.id in (select id from used))
       from knowledge_chunks k where k.is_active
       """)
@@ -173,6 +174,7 @@ defmodule OneConc.Agents.Live do
     %{
       excerpts: active,
       laws: laws,
+      precedents: precedents,
       searchable: searchable,
       used: used,
       searches_today: searches,

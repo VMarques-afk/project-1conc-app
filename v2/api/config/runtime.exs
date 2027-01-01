@@ -88,6 +88,7 @@ if config_env() != :test do
 
   config :one_conc,
     email_only_login: email_only_login,
+    email_login_admin: email_only_login && optional.("LOCAL_ADMIN_EMAIL"),
     supabase_url: required.("SUPABASE_URL") |> String.trim_trailing("/"),
     # Só para projetos que ainda usam a chave JWT legada (HS256).
     supabase_jwt_secret: optional.("SUPABASE_JWT_SECRET"),

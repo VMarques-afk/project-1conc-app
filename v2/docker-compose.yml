@@ -30,6 +30,7 @@ services:
       SECRET_KEY_BASE: somente-local-somente-local-somente-local-somente-local-somente-local
       # Quem já tem cadastro entra só com o e-mail, sem confirmação. Nunca use em produção.
       EMAIL_ONLY_LOGIN: "true"
+      LOCAL_ADMIN_EMAIL: ${LOCAL_ADMIN_EMAIL:-}
       CORS_ORIGINS: http://localhost:5173
       SUPABASE_URL: ${SUPABASE_URL:?defina em v2/.env}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}

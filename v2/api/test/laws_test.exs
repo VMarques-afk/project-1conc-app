@@ -2,7 +2,7 @@ defmodule OneConc.LawsTest do
   use OneConc.Case
   use Oban.Testing, repo: OneConc.Repo
   alias OneConc.Catalog.Blueprints
-  alias OneConc.Content.{Knowledge, Laws, LawText}
+  alias OneConc.Content.{Knowledge, Laws, LawText, Precedents}
   alias OneConc.Study.Cards
   alias OneConc.Workers.{EmbedLibrary, SyncLaws}
 
@@ -116,7 +116,96 @@ defmodule OneConc.LawsTest do
 
   test "todo dia entram na fila as leis que faltam" do
     assert :ok = perform_job(SyncLaws, %{})
-    assert length(all_enqueued(worker: SyncLaws)) == length(Laws.all())
+    # Todas as leis e as teses do STJ.
+    assert length(all_enqueued(worker: SyncLaws)) == length(Laws.all()) + 1
+  end
+
+  @stj_page ~s(<a href="/dataset/x/resource/1/download/temas.csv">) <>
+              ~s(<a href="https://dadosabertos.web.stj.jus.br/dataset/x/resource/2/download/temas.csv">)
+  @stj_header "tipoPrecedente,numeroPrecedente,dataJulgamento,situacao,informacoesComplementares," <>
+                "questaoSubmetidaAJulgamento,teseFirmada,anotacoesNUGEPNAC,orgaoJulgador,Assuntos"
+
+  # O arquivo atual é o primeiro da página; o segundo é uma cópia antiga.
+  defp head_stj(conn) do
+    date = if conn.request_path =~ "/1/", do: "Thu, 31 Dec 2026", else: "Fri, 13 Nov 2026"
+
+    conn
+    |> Plug.Conn.put_resp_header("last-modified", date <> " 17:52:23 GMT")
+    |> Plug.Conn.send_resp(200, "")
+  end
+
+  defp stub_stj(rows) do
+    Req.Test.stub(OneConc.HTTP, fn conn ->
+      case conn.request_path do
+        "/dataset/precedentes-qualificados" ->
+          Plug.Conn.send_resp(conn, 200, @stj_page)
+
+        "/dataset/x/resource/" <> _ when conn.method == "HEAD" ->
+          head_stj(conn)
+
+        "/dataset/x/resource/1/download/temas.csv" ->
+          Plug.Conn.send_resp(conn, 200, "\uFEFF" <> Enum.join([@stj_header | rows], "\n"))
+      end
+    end)
+  end
+
+  test "teses do STJ: só as firmes entram, e a atualização só grava o que mudou" do
+    Application.put_env(:one_conc, :stj_crawl_delay, 0)
+    on_exit(fn -> Application.delete_env(:one_conc, :stj_crawl_delay) end)
+
+    firm =
+      ~s(Tema,10,2020-05-01,Trânsito em Julgado,,"Cabe ""remição"", ou não?\nDúvida.",É cabível a remição.,,S3,"7791- Pena Privativa de Liberdade, 287- DIREITO PENAL")
+
+    stub_stj([
+      firm,
+      ~s(Tema,11,2019-01-01,Cancelado,,Q,Tese cancelada.,,S1,10- DIREITO TRIBUTÁRIO),
+      ~s(Tema,12,2019-01-01,Trânsito em Julgado,,Q,Tese velha.,Entendimento superado pelo STF.,S1,),
+      ~s(Tema,13,,Afetado,,Ainda em aberto?,,,S2,),
+      ~s(IAC,1,2021-01-01,Acórdão Publicado,,Q,Tese do IAC.,,S2,)
+    ])
+
+    assert :ok = perform_job(SyncLaws, %{source: "stj"})
+
+    rows =
+      Repo.all(
+        from k in "knowledge_chunks",
+          where: k.is_active,
+          order_by: k.source_reference,
+          select: map(k, [:source_reference, :subject_tag, :topic_tag, :content_excerpt])
+      )
+
+    assert [%{source_reference: "STJ, IAC 1", subject_tag: "Direito Civil e CPC"}, tema] = rows
+    assert tema.source_reference == "STJ, Tema Repetitivo 10"
+    assert tema.subject_tag == "Direito Penal / Direito Penal e Processual Penal"
+    assert tema.topic_tag == "Pena Privativa de Liberdade"
+    assert tema.content_excerpt =~ ~s[(julgado em 2020)]
+    assert tema.content_excerpt =~ ~s(Cabe "remição", ou não? Dúvida.)
+
+    # Uma tese nova entra; as que já estavam não são gravadas de novo.
+    stub_stj([
+      firm,
+      ~s(IAC,1,2021-01-01,Acórdão Publicado,,Q,Tese do IAC.,,S2,),
+      ~s(Tema,14,2026-01-01,Mérito Julgado,,Q,Tese nova.,,CE,)
+    ])
+
+    assert {:ok, %{new: 1, retired: 0, total: 3}} = Precedents.sync()
+
+    # Arquivo em outro formato não apaga nada.
+    Req.Test.stub(OneConc.HTTP, fn conn ->
+      cond do
+        conn.method == "HEAD" -> head_stj(conn)
+        conn.request_path =~ "download" -> Plug.Conn.send_resp(conn, 200, "a,b\n1,2")
+        true -> Plug.Conn.send_resp(conn, 200, @stj_page)
+      end
+    end)
+
+    assert {:error, _} = Precedents.sync()
+    assert Repo.aggregate(from(k in "knowledge_chunks", where: k.is_active), :count) == 3
+  end
+
+  test "toda disciplina das teses do STJ existe no catálogo" do
+    for name <- Precedents.subject_names(),
+        do: assert(Blueprints.subjects_matching(name) != [], name)
   end
 
   test "reconhece artigos citados e não confunde leis de nome parecido" do

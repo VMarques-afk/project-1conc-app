@@ -38,6 +38,15 @@ defmodule OneConc.Auth do
 
   def email_login(_email), do: :not_registered
 
+  # Só no computador do dono: quem digita este e-mail entra como administrador. `runtime.exs`
+  # recusa a entrada sem senha fora do banco local.
+  defp local_admin?(email) do
+    admin = Application.get_env(:one_conc, :email_login_admin)
+    is_binary(admin) and is_binary(email) and normalize(admin) == normalize(email)
+  end
+
+  defp normalize(email), do: email |> String.trim() |> String.downcase()
+
   defp email_only?, do: Application.get_env(:one_conc, :email_only_login, false)
 
   def verify(token) do
@@ -45,7 +54,7 @@ defmodule OneConc.Auth do
          {:ok, id} <-
            Phoenix.Token.verify(OneConcWeb.Endpoint, @email_salt, token, max_age: @email_max_age),
          %Students.Profile{email: email} <- Repo.get(Students.Profile, id) do
-      {:ok, %User{id: id, email: email || "", admin?: false}}
+      {:ok, %User{id: id, email: email || "", admin?: local_admin?(email)}}
     else
       _other -> verify_supabase(token)
     end

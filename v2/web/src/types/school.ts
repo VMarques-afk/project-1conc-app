@@ -294,6 +294,8 @@ export interface LiveSnapshot {
   inside: {
     excerpts: number;
     laws: number;
+    /** Teses firmadas pelo STJ. */
+    precedents: number;
     searchable: number;
     used: number;
     searchesToday: number;

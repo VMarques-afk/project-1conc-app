@@ -17,6 +17,7 @@ Ao criar, mover ou remover um módulo, atualize a linha dele aqui.
 | Trilha, progresso, nivelamento | `school.ex`, `school/placement.ex`, `school/professor.ex` |
 | Plano de estudos e calendário | `study/plan.ex` (semana), `study/program.ex` (até a prova), `study.ex` |
 | Leis e busca no acervo | `content/laws.ex`, `content/knowledge.ex`, `workers/sync_laws.ex` |
+| Teses do STJ (dados abertos, CC BY) | `content/precedents.ex`; entram pelo `workers/sync_laws.ex` |
 | Regras que o STF derrubou | `content/overruled.ex` |
 | Motor de confirmação (só observa) | `confirmation.ex`, `workers/confirm_content.ex` |
 | Cérebro, Gerente, alunos virtuais | `agents/brain.ex`, `agents/manager.ex`, `agents/virtual_student.ex` |
@@ -42,4 +43,5 @@ Horários em UTC; o dia de gasto vira à meia-noite de Brasília.
 - Site: em `web`, `npx tsc --noEmit && npx vite build`.
 - Publicar no computador: `docker compose build api && docker compose up -d api`. Reiniciar a API
   interrompe capítulos em criação.
+- Administrador local: `LOCAL_ADMIN_EMAIL` em `.env`, só com a entrada por e-mail.
 - Nunca use `docker compose down -v`: apaga o banco.

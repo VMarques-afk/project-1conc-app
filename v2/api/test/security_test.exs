@@ -79,6 +79,22 @@ defmodule OneConc.SecurityTest do
       assert (token <> "x") |> with_token() |> get("/api/me") |> json_response(401)
     end
 
+    test "só o e-mail configurado neste computador vira administrador" do
+      user_fixture(%{email: "joao@exemplo.com"})
+      Application.put_env(:one_conc, :email_login_admin, "MARIA@exemplo.com ")
+      on_exit(fn -> Application.delete_env(:one_conc, :email_login_admin) end)
+
+      for {email, status} <- [{"maria@exemplo.com", 200}, {"joao@exemplo.com", 403}] do
+        %{"token" => token} = email_login(email)
+        assert token |> with_token() |> get("/api/admin/reviews") |> json_response(status)
+      end
+
+      # Sem e-mail configurado, ninguém é administrador, nem quem tem o cadastro sem e-mail.
+      Application.put_env(:one_conc, :email_login_admin, nil)
+      %{"token" => token} = email_login("maria@exemplo.com")
+      assert token |> with_token() |> get("/api/admin/reviews") |> json_response(403)
+    end
+
     test "sem cadastro não recebe acesso" do
       for email <- ["outra@exemplo.com", "", nil, %{"a" => 1}, "%"],
           do: assert(email_login(email) == %{"registered" => false})

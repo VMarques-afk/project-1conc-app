@@ -384,10 +384,20 @@ defmodule OneConc.Content.Laws do
   """
   def sync(law) do
     with {:ok, html} <- download(law),
-         chunks = html |> LawText.chunks(law.name, Map.to_list(law)) |> Enum.uniq_by(&key/1),
-         :ok <- plausible(law, chunks) do
-      Repo.transaction(fn -> store(law, chunks) end)
+         chunks = LawText.chunks(html, law.name, Map.to_list(law)) do
+      replace(law.id, for(c <- chunks, do: Map.put(c, :subject_tag, tag(law, c.first))))
     end
+  end
+
+  @doc """
+  Deixa o acervo de uma fonte igual a `chunks` (`reference`, `content`, `topic` e `subject_tag`):
+  só grava o que é novo e só retira o que mudou.
+  """
+  def replace(id, chunks) do
+    chunks = Enum.uniq_by(chunks, &key/1)
+
+    with :ok <- plausible(id, chunks),
+         do: Repo.transaction(fn -> store(id, chunks) end)
   end
 
   defp download(law) do
@@ -401,26 +411,25 @@ defmodule OneConc.Content.Laws do
   end
 
   # Uma página de erro ou cortada não pode apagar a lei do acervo.
-  defp plausible(law, chunks) do
+  defp plausible(id, chunks) do
     active =
       Repo.aggregate(
-        from(k in "knowledge_chunks", where: k.law_id == ^law.id and k.is_active),
+        from(k in "knowledge_chunks", where: k.law_id == ^id and k.is_active),
         :count
       )
 
     if chunks == [] or length(chunks) < 0.7 * active,
-      do:
-        {:error, "#{law.id}: a página veio com #{length(chunks)} trechos; antes eram #{active}"},
+      do: {:error, "#{id}: a página veio com #{length(chunks)} trechos; antes eram #{active}"},
       else: :ok
   end
 
-  defp store(law, chunks) do
+  defp store(id, chunks) do
     now = DateTime.utc_now()
 
     stored =
       Repo.all(
         from k in "knowledge_chunks",
-          where: k.law_id == ^law.id,
+          where: k.law_id == ^id,
           select: %{
             id: type(k.id, :binary_id),
             reference: k.source_reference,
@@ -445,8 +454,8 @@ defmodule OneConc.Content.Laws do
     rows =
       for chunk <- chunks, key(chunk) not in known do
         %{
-          law_id: law.id,
-          subject_tag: tag(law, chunk.first),
+          law_id: id,
+          subject_tag: chunk.subject_tag,
           topic_tag: chunk.topic,
           source_reference: chunk.reference,
           content_excerpt: chunk.content,
@@ -460,7 +469,7 @@ defmodule OneConc.Content.Laws do
     set(back, is_active: true, superseded_by_norm: nil)
 
     Repo.update_all(
-      from(k in "knowledge_chunks", where: k.law_id == ^law.id and k.is_active),
+      from(k in "knowledge_chunks", where: k.law_id == ^id and k.is_active),
       set: [last_verified_at: now]
     )
 

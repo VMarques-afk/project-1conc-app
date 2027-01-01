@@ -64,7 +64,8 @@ defmodule OneConc.Confirmation.Law do
   defp laws(query) do
     Repo.all(
       from k in query,
-        where: k.is_active and not is_nil(k.law_id),
+        # O motor julga pelo texto da lei; as teses do STJ ainda não entram na conta.
+        where: k.is_active and not is_nil(k.law_id) and k.law_id != "stj-temas",
         select: %{
           id: type(k.id, :binary_id),
           law_id: k.law_id,

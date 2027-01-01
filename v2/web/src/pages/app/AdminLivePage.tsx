@@ -22,6 +22,7 @@ const REFUSAL: Record<string, string> = {
 
 const SITES: Record<string, string> = {
   'www.planalto.gov.br': 'Planalto (leis)',
+  'dadosabertos.web.stj.jus.br': 'STJ (teses)',
   'legis.senado.leg.br': 'Senado (leis novas)',
   'www12.senado.leg.br': 'Senado (notícias)',
   'agenciabrasil.ebc.com.br': 'Agência Brasil',
@@ -204,6 +205,7 @@ function Inside({ data }: { data: LiveSnapshot }) {
           label="Trechos de leis e acervo"
           value={`${number(inside.excerpts)} (${inside.laws} leis)`}
         />
+        <Row label="Teses do STJ" value={number(inside.precedents)} />
         <Row
           label="Prontos para busca por significado"
           value={`${number(inside.searchable)} de ${number(inside.excerpts)}`}
