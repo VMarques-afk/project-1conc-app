@@ -12,6 +12,9 @@ export function PublicLayout() {
   const { isAuthenticated } = useStudentSession();
   const isLoginRoute = location.pathname === '/login';
 
+  // A landing page tem menu, fundo e rodapé próprios.
+  if (location.pathname === '/') return <Outlet />;
+
   if (isLoginRoute) {
     return (
       <div className="min-h-screen bg-[var(--surface-bg)] text-[var(--ink-primary)]">

@@ -28,6 +28,9 @@ Ao criar, mover ou remover um módulo, atualize a linha dele aqui.
 
 ## Site (`web/src/`)
 
+Landing page: `pages/public/LandingPage.tsx` monta as partes de `landing/`; concursos, cores e textos
+ficam só em `landing/scenarios.ts`; estilo escuro em `styles/landing.css`, preso à classe `.lp`.
+
 Rotas em `routes/router.tsx`; chamadas em `services/api.ts`; tipos em `types/mvp.ts` e
 `types/school.ts`; telas em `pages/app/`; menu em `layouts/AppLayout.tsx`. Telas do administrador:
 `AdminLivePage`, `AdminAgentsPage`, `AdminPastExamsPage` e `AdminReviewPage`.

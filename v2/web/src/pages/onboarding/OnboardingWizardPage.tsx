@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { ExamBoard, StudentLevel, StudyArea } from '../../types/mvp.ts';
 import { useStudentSession } from '../../context/StudentSessionContext.tsx';
+import { suggestedArea } from '../../landing/useScenario.ts';
 import { AREA_CATALOG, AREA_LIST } from '../../mocks/areas.ts';
 
 const LEVELS: { id: StudentLevel; title: string; description: string }[] = [
@@ -49,12 +50,16 @@ export function OnboardingWizardPage() {
   const navigate = useNavigate();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [selectedArea, setSelectedArea] = useState<StudyArea>(student.area);
+  // No primeiro acesso, a área escolhida na landing page já vem marcada. Nada é salvo até o fim.
+  const [initialArea] = useState<StudyArea>(
+    () => (!student.onboardingCompleted && suggestedArea()) || student.area
+  );
+  const [selectedArea, setSelectedArea] = useState<StudyArea>(initialArea);
   const [targetConcurso, setTargetConcurso] = useState<string>(
-    AREA_CATALOG[student.area].targetConcursos[0]
+    AREA_CATALOG[initialArea].targetConcursos[0]
   );
   const [selectedBoard, setSelectedBoard] = useState<ExamBoard>(
-    AREA_CATALOG[student.area].recommendedBoards[0]
+    AREA_CATALOG[initialArea].recommendedBoards[0]
   );
   const [selectedLevel, setSelectedLevel] = useState<StudentLevel>(student.level);
 
